@@ -76,9 +76,36 @@
                 <MenuItem Header="Find _Previous" InputGestureText="Shift+F3" Click="OnEditFindPrevClick" />
                 <Separator />
                 <MenuItem Header="Find in _Workspace…" InputGestureText="Ctrl+Shift+F" Click="OnEditFindInWorkspaceClick" />
+                <Separator />
+                <MenuItem x:Name="MenuMarkdownFormat" Header="_Markdown Format">
+                    <MenuItem Header="Bold" InputGestureText="Ctrl+Shift+B" Tag="Bold" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Italic" InputGestureText="Ctrl+I" Tag="Italic" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Strikethrough" Tag="Strikethrough" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Inline Code" InputGestureText="Ctrl+Shift+K" Tag="InlineCode" Click="OnMarkdownFormatMenuClick" />
+                    <Separator />
+                    <MenuItem Header="Insert Link" InputGestureText="Ctrl+K" Tag="Link" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Insert Image" Tag="Image" Click="OnMarkdownFormatMenuClick" />
+                    <Separator />
+                    <MenuItem Header="Heading 1" Tag="Heading1" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Heading 2" Tag="Heading2" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Heading 3" Tag="Heading3" Click="OnMarkdownFormatMenuClick" />
+                    <Separator />
+                    <MenuItem Header="Bullet List" Tag="BulletList" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Numbered List" Tag="NumberedList" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Task Checklist" Tag="TaskList" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Blockquote" Tag="Blockquote" Click="OnMarkdownFormatMenuClick" />
+                    <Separator />
+                    <MenuItem Header="Code Block" Tag="CodeBlock" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Insert PlantUML Block" Tag="PlantUmlBlock" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Insert Table" Tag="Table" Click="OnMarkdownFormatMenuClick" />
+                    <MenuItem Header="Horizontal Rule" Tag="HorizontalRule" Click="OnMarkdownFormatMenuClick" />
+                </MenuItem>
             </MenuItem>
 
             <MenuItem Header="_View">
+                <MenuItem Header="Command _Palette…" InputGestureText="Ctrl+Shift+P" Click="OnMenuCommandPaletteClick" />
+                <MenuItem Header="Workspace Lint _Diagnostics…" InputGestureText="Ctrl+Shift+I" Click="OnMenuLintDiagnosticsClick" />
+                <Separator />
                 <MenuItem x:Name="MenuToggleSidebar" Header="Toggle _Files Sidebar" InputGestureText="Ctrl+B" IsCheckable="True" Click="OnToggleSidebarClick" />
                 <MenuItem Header="Toggle _Search Sidebar" InputGestureText="Ctrl+Shift+F" Click="OnEditFindInWorkspaceClick" />
                 <MenuItem Header="Toggle _Database Navigator" InputGestureText="Ctrl+Shift+B" Click="OnActivityDatabaseClick" />
@@ -416,6 +443,7 @@
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
                         <Border x:Name="SqlConsoleToolbar"
@@ -444,8 +472,13 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
+                        <controls:MarkdownFormattingToolbarControl x:Name="MarkdownFormatBar"
+                                                                   Grid.Row="1"
+                                                                   Visibility="Collapsed"
+                                                                   BorderBrush="{DynamicResource HairlineBrush}"
+                                                                   BorderThickness="0,0,0,1" />
                         <Border x:Name="SyntaxErrorBanner"
-                                Grid.Row="1"
+                                Grid.Row="2"
                                 Visibility="Collapsed"
                                 Background="#28F59E0B"
                                 BorderBrush="{DynamicResource AccentAmberBrush}"
@@ -462,7 +495,7 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
-                        <controls:CodeEditorControl x:Name="CodeEditor" Grid.Row="2" />
+                        <controls:CodeEditorControl x:Name="CodeEditor" Grid.Row="3" />
                     </Grid>
 
                     <GridSplitter x:Name="Splitter2"
@@ -653,6 +686,15 @@
         <Border x:Name="StatusBarBorder" Grid.Row="7" Background="{DynamicResource StatusBarBgBrush}" Height="24" Padding="12,0">
             <DockPanel>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="TelemetryLintButton"
+                            Visibility="Collapsed"
+                            Style="{StaticResource FlatIconButtonStyle}"
+                            Padding="6,1"
+                            Margin="0,0,6,0"
+                            Click="OnMenuLintDiagnosticsClick"
+                            ToolTip="Workspace Lint Diagnostics (Ctrl+Shift+I)">
+                        <TextBlock x:Name="TelemetryLintText" FontFamily="Cascadia Mono, Consolas" FontWeight="Bold" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </Button>
                     <Ellipse x:Name="TelemetryDot" Width="6" Height="6" Fill="{DynamicResource AccentNominalBrush}" Margin="0,0,6,0" />
                     <TextBlock x:Name="TelemetryHealthText" Text="READY" FontFamily="Cascadia Mono, Consolas" FontWeight="Bold" FontSize="10.5" Foreground="{DynamicResource AccentBrush}" />
                     <TextBlock Text="  |  " FontFamily="Cascadia Mono, Consolas" FontSize="10.5" Foreground="{DynamicResource HairlineBrush}" />

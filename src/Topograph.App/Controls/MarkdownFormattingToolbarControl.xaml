@@ -1,0 +1,38 @@
+<UserControl x:Class="Topograph.App.Controls.MarkdownFormattingToolbarControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource ToolbarBgBrush}">
+    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,3">
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,3,0" Content="H1" ToolTip="Heading 1 (# )" Click="OnH1Click" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,3,0" Content="H2" ToolTip="Heading 2 (## )" Click="OnH2Click" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,5,0" Content="H3" ToolTip="Heading 3 (### )" Click="OnH3Click" />
+
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="0,0,3,0" FontWeight="Bold" Content="B" ToolTip="Bold (Ctrl+Shift+B)" Click="OnBoldClick" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="0,0,3,0" FontStyle="Italic" Content="I" ToolTip="Italic (Ctrl+I)" Click="OnItalicClick" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="0,0,3,0" ToolTip="Strikethrough" Click="OnStrikeClick">
+                <TextBlock Text="S" TextDecorations="Strikethrough" />
+            </Button>
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,5,0" FontFamily="Cascadia Mono, Consolas" Content="&lt;/&gt;" ToolTip="Inline Code (Ctrl+Shift+K)" Click="OnCodeClick" />
+
+            <Border Width="1" Height="16" Background="{DynamicResource HairlineBrush}" Margin="2,0,5,0" />
+
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,3,0" Content="• List" ToolTip="Bullet List" Click="OnBulletClick" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,3,0" Content="1. List" ToolTip="Numbered List" Click="OnNumberedClick" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,3,0" Content="☐ Task" ToolTip="Task Checklist" Click="OnTaskClick" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,5,0" Content="❝ Quote" ToolTip="Blockquote" Click="OnQuoteClick" />
+
+            <Border Width="1" Height="16" Background="{DynamicResource HairlineBrush}" Margin="2,0,5,0" />
+
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,3,0" Content="Link" ToolTip="Insert Link (Ctrl+K)" Click="OnLinkClick" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,3,0" Content="Image" ToolTip="Insert Image" Click="OnImageClick" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,3,0" Content="Table" ToolTip="Insert Table" Click="OnTableClick" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,3,0" Content="HR" ToolTip="Horizontal Rule" Click="OnHrClick" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="6,2" Margin="0,0,5,0" Content="Code Block" ToolTip="Insert Fenced Code Block" Click="OnCodeBlockClick" />
+
+            <Border Width="1" Height="16" Background="{DynamicResource HairlineBrush}" Margin="2,0,5,0" />
+
+            <Button Style="{StaticResource AccentButtonStyle}" Padding="8,2" Content="◈ PlantUML" ToolTip="Insert live embedded PlantUML diagram block" Click="OnPlantUmlClick" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

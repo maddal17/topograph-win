@@ -1011,6 +1011,59 @@ internal static class UiSelfTestRunner
 
                 return $"SQL diff + Migration SQL OK, OpenAPI diff ({breakingOnlyItems}/{totalApiItems} breaking) OK, JSON diff ({jsonItems} items) + search OK";
             });
+
+            // 18. Markdown Formatting Toolbar, Command Palette & Workspace Linting
+            await RunSection("18. Markdown Toolbar, Command Palette & Lint", async () =>
+            {
+                var mdFmtPath = Path.Combine(workspaceDir, "fmt-test.md");
+                File.WriteAllText(mdFmtPath, "# Guide\n\nIntro line\n", Encoding.UTF8);
+                vm.OpenFile(mdFmtPath);
+                await PumpDispatcherAsync(100);
+                AssertTrue(vm.DocumentMode == DiagramDocumentMode.Markdown, "Expected Markdown mode for fmt-test.md");
+
+                vm.ApplyMarkdownFormat(MarkdownFormatAction.Bold);
+                await PumpDispatcherAsync(100);
+                AssertTrue(vm.SourceCode.Contains("**bold text**", StringComparison.Ordinal), "Bold formatting did not insert markers");
+
+                vm.ApplyMarkdownFormat(MarkdownFormatAction.Bold);
+                await PumpDispatcherAsync(100);
+                AssertTrue(!vm.SourceCode.Contains("**", StringComparison.Ordinal), "Second Bold trigger should unwrap markers");
+
+                vm.ApplyMarkdownFormat(MarkdownFormatAction.PlantUmlBlock);
+                await PumpDispatcherAsync(100);
+                AssertTrue(MarkdownPlantUmlSupport.ExtractBlocks(vm.SourceCode).Count >= 1, "PlantUML block trigger failed");
+
+                // Command Palette filter check
+                var palette = new CommandPaletteWindow(vm) { Owner = window };
+                palette.Show();
+                await PumpDispatcherAsync(80);
+                palette.SetQuery("Lint");
+                await PumpDispatcherAsync(60);
+                AssertTrue(palette.DisplayedCommandCount >= 2, $"Expected >=2 Command Palette items for 'Lint', got {palette.DisplayedCommandCount}");
+                int lintCmds = palette.DisplayedCommandCount;
+                palette.Close();
+                await PumpDispatcherAsync(60);
+
+                // Workspace Lint + Diagnostics window
+                var brokenPuml = Path.Combine(workspaceDir, "lint-broken.puml");
+                File.WriteAllText(brokenPuml, "@startuml\n!include nonexistent-file.puml\nA -> B\n@enduml\n", Encoding.UTF8);
+                vm.RefreshWorkspaceTree(silent: true);
+                await WaitUntilAsync(() => !vm.IsLintingWorkspace && vm.WorkspaceLintReport is not null, TimeSpan.FromSeconds(10), "Workspace lint completed");
+                AssertTrue(vm.WorkspaceLintReport!.ErrorCount >= 1, "Expected >=1 lint error for broken !include");
+                var lintWin = new LintDiagnosticsWindow(vm) { Owner = window };
+                lintWin.Show();
+                await PumpDispatcherAsync(80);
+                lintWin.SetFilter("nonexistent-file", WorkspaceLintSeverity.Error);
+                await PumpDispatcherAsync(60);
+                AssertTrue(lintWin.DisplayedIssueCount >= 1, "LintDiagnosticsWindow failed to display broken !include error");
+                lintWin.Close();
+                await PumpDispatcherAsync(60);
+
+                // Clean up test files
+                try { File.Delete(brokenPuml); } catch { }
+                vm.SaveDocument();
+                return $"MD bold wrap/unwrap + PlantUML block OK, CommandPalette ({lintCmds} 'Lint'), LintDiagnostics ({vm.WorkspaceLintReport.ErrorCount} err) OK";
+            });
         }
         finally
         {

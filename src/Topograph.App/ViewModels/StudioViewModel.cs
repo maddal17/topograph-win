@@ -1254,6 +1254,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         ClearToWelcomePage();
         _workspaceFolderPath = null;
         _workspaceScanResult = null;
+        _workspaceLintReport = null;
+        _isLintingWorkspace = false;
+        OnPropertyChanged(nameof(WorkspaceLintReport));
+        OnPropertyChanged(nameof(IsLintingWorkspace));
         _expandedFolderPaths.Clear();
         VisibleWorkspaceEntries.Clear();
         OnPropertyChanged(nameof(WorkspaceFolderPath));
@@ -1422,7 +1426,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         {
             return SaveDocumentAs();
         }
-        return WriteDocument(_currentFilePath);
+        var saved = WriteDocument(_currentFilePath);
+        if (saved && _workspaceFolderPath is not null)
+            RunWorkspaceLint(silent: true);
+        return saved;
     }
 
     public bool SaveDocumentAs()
@@ -1617,6 +1624,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(WorkspaceScanResult));
         RebuildVisibleTree();
         RefreshGitStatus();
+        RunWorkspaceLint(silent: true);
         if (!silent) ShowTransientStatus("Workspace refreshed");
     }
 

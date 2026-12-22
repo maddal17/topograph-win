@@ -48,6 +48,8 @@ public static class TopographCli
         public string? InlineCode { get; set; }
         public string? BaseDir { get; set; }
         public bool JsonOutput { get; set; }
+        public bool RunLint { get; set; }
+        public bool StrictLint { get; set; }
     }
 
     public sealed class EncodeCommandOptions
@@ -280,6 +282,13 @@ public static class TopographCli
                 case "--json":
                     opts.JsonOutput = true;
                     break;
+                case "--lint":
+                    opts.RunLint = true;
+                    break;
+                case "--strict":
+                    opts.StrictLint = true;
+                    opts.RunLint = true;
+                    break;
                 default:
                     if (arg.StartsWith('-') && arg != "-")
                         throw new CliParseException($"Unknown flag '{arg}' for `validate`.");
@@ -291,7 +300,7 @@ public static class TopographCli
         }
 
         if (opts.InputPath is null && opts.InlineCode is null)
-            throw new CliParseException("Missing input for `validate`. Provide `<file.puml>`, `-i <path>`, `-i -`, or `--code \"...\"`.");
+            throw new CliParseException("Missing input for `validate`. Provide `<file-or-dir>`, `-i <path>`, `-i -`, or `--code \"...\"`.");
 
         return new CliCommand.Validate(opts);
     }
@@ -503,130 +512,157 @@ public static class TopographCli
 
     private static async Task<int> ExecuteValidateAsync(ValidateCommandOptions opts, byte[]? stdinData)
     {
+        // Directory mode: run workspace design-code lint across all supported files
+        if (!string.IsNullOrEmpty(opts.InputPath) && opts.InputPath != "-")
+        {
+            var fullDir = Path.GetFullPath(opts.InputPath);
+            if (Directory.Exists(fullDir))
+            {
+                var scan = WorkspaceScanner.Scan(fullDir);
+                var (cfg, _) = TopographLintConfig.Load(fullDir);
+                var files = WorkspaceLintEngine.CollectFiles(scan.RootNode, cfg.IgnoredPaths);
+                var report = WorkspaceLintEngine.LintWorkspace(fullDir, files, overrideConfig: cfg);
+                bool failed = report.ErrorCount > 0 || (opts.StrictLint && report.WarningCount > 0);
+                if (opts.JsonOutput)
+                {
+                    var issuePayloads = report.Issues.Select(issue =>
+                    {
+                        var d = new Dictionary<string, object>
+                        {
+                            ["ruleID"] = issue.RuleId,
+                            ["severity"] = issue.Severity.WireValue(),
+                            ["file"] = issue.RelativePath,
+                            ["line"] = issue.Line,
+                            ["message"] = issue.Message
+                        };
+                        if (issue.Suggestion is not null) d["suggestion"] = issue.Suggestion;
+                        return d;
+                    }).ToList();
+                    PrintJson(new Dictionary<string, object>
+                    {
+                        ["ok"] = !failed,
+                        ["mode"] = "workspace-lint",
+                        ["workspacePath"] = report.WorkspacePath,
+                        ["scannedFiles"] = report.ScannedFileCount,
+                        ["errorCount"] = report.ErrorCount,
+                        ["warningCount"] = report.WarningCount,
+                        ["infoCount"] = report.InfoCount,
+                        ["durationMs"] = report.DurationMs,
+                        ["issues"] = issuePayloads
+                    });
+                }
+                else
+                {
+                    foreach (var issue in report.Issues)
+                        Console.WriteLine($"[{issue.Severity.WireValue().ToUpperInvariant()}] {issue.RelativePath}:{issue.Line} [{issue.RuleId}] {issue.Message}");
+                    Console.WriteLine($"Scanned {report.ScannedFileCount} file(s): {report.ErrorCount} error(s), {report.WarningCount} warning(s), {report.InfoCount} info ({report.DurationMs} ms)");
+                }
+                return failed ? 2 : 0;
+            }
+        }
+
         await using var service = new PlantUmlRenderService();
         try
         {
             var (source, docPath) = LoadSource(opts.InputPath, opts.InlineCode, opts.BaseDir, stdinData);
+
+            int FinishWithOptionalLint(Dictionary<string, object> payload, string humanMessage)
+            {
+                if (!opts.RunLint || string.IsNullOrEmpty(docPath))
+                {
+                    if (opts.JsonOutput) PrintJson(payload);
+                    else Console.WriteLine(humanMessage);
+                    return 0;
+                }
+                var rootDir = !string.IsNullOrEmpty(opts.BaseDir) ? Path.GetFullPath(opts.BaseDir) : (Path.GetDirectoryName(Path.GetFullPath(docPath)) ?? Environment.CurrentDirectory);
+                var (cfg, _) = TopographLintConfig.Load(rootDir);
+                var lintIssues = WorkspaceLintEngine.LintFile(docPath, source, rootDir, config: cfg);
+                int errCount = lintIssues.Count(i => i.Severity == WorkspaceLintSeverity.Error);
+                int warnCount = lintIssues.Count(i => i.Severity == WorkspaceLintSeverity.Warning);
+                bool failed = errCount > 0 || (opts.StrictLint && warnCount > 0);
+                if (opts.JsonOutput)
+                {
+                    payload["ok"] = !failed;
+                    payload["lintErrorCount"] = errCount;
+                    payload["lintWarningCount"] = warnCount;
+                    payload["lintIssues"] = lintIssues.Select(i =>
+                    {
+                        var d = new Dictionary<string, object>
+                        {
+                            ["ruleID"] = i.RuleId,
+                            ["severity"] = i.Severity.WireValue(),
+                            ["line"] = i.Line,
+                            ["message"] = i.Message
+                        };
+                        if (i.Suggestion is not null) d["suggestion"] = i.Suggestion;
+                        return d;
+                    }).ToList();
+                    PrintJson(payload);
+                }
+                else
+                {
+                    Console.WriteLine(humanMessage);
+                    foreach (var i in lintIssues)
+                        Console.WriteLine($"[{i.Severity.WireValue().ToUpperInvariant()}] {i.RelativePath}:{i.Line} [{i.RuleId}] {i.Message}");
+                }
+                return failed ? 2 : 0;
+            }
+
             var mode = BpmnSupport.DetectMode(docPath, source);
             if (mode == DiagramDocumentMode.Bpmn)
             {
                 if (BpmnXmlValidator.Validate(source) is { } bpmnErr)
                     throw PlantUmlServiceException.FromSyntaxError(bpmnErr);
-
-                if (opts.JsonOutput)
+                return FinishWithOptionalLint(new Dictionary<string, object>
                 {
-                    PrintJson(new Dictionary<string, object>
-                    {
-                        ["ok"] = true,
-                        ["valid"] = true,
-                        ["mode"] = "bpmn",
-                        ["diagramWidth"] = 0,
-                        ["diagramHeight"] = 0,
-                        ["renderDurationMs"] = 0
-                    });
-                }
-                else
-                {
-                    Console.WriteLine("Valid BPMN 2.0 XML document");
-                }
-                return 0;
+                    ["ok"] = true, ["valid"] = true, ["mode"] = "bpmn",
+                    ["diagramWidth"] = 0, ["diagramHeight"] = 0, ["renderDurationMs"] = 0
+                }, "Valid BPMN 2.0 XML document");
             }
 
             if (mode == DiagramDocumentMode.Whiteboard)
             {
                 if (WhiteboardXmlValidator.Validate(source) is { } wbErr)
                     throw PlantUmlServiceException.FromSyntaxError(wbErr);
-
-                if (opts.JsonOutput)
+                return FinishWithOptionalLint(new Dictionary<string, object>
                 {
-                    PrintJson(new Dictionary<string, object>
-                    {
-                        ["ok"] = true,
-                        ["valid"] = true,
-                        ["mode"] = "whiteboard",
-                        ["diagramWidth"] = 0,
-                        ["diagramHeight"] = 0,
-                        ["renderDurationMs"] = 0
-                    });
-                }
-                else
-                {
-                    Console.WriteLine("Valid Whiteboard mxGraph XML document");
-                }
-                return 0;
+                    ["ok"] = true, ["valid"] = true, ["mode"] = "whiteboard",
+                    ["diagramWidth"] = 0, ["diagramHeight"] = 0, ["renderDurationMs"] = 0
+                }, "Valid Whiteboard mxGraph XML document");
             }
 
             if (mode == DiagramDocumentMode.SqlDdl)
             {
                 if (SqlDdlValidator.Validate(source) is { } sqlErr)
                     throw PlantUmlServiceException.FromSyntaxError(sqlErr);
-
                 var summary = SqlDdlValidator.QuickSummary(source, docPath);
-                if (opts.JsonOutput)
+                return FinishWithOptionalLint(new Dictionary<string, object>
                 {
-                    PrintJson(new Dictionary<string, object>
-                    {
-                        ["ok"] = true,
-                        ["valid"] = true,
-                        ["mode"] = "sqlddl",
-                        ["syntax"] = summary.Syntax.RawValue(),
-                        ["tableCount"] = summary.TableCount,
-                        ["relationCount"] = summary.RelationCount,
-                        ["diagramWidth"] = 0,
-                        ["diagramHeight"] = 0,
-                        ["renderDurationMs"] = 0
-                    });
-                }
-                else
-                {
-                    Console.WriteLine($"Valid {summary.Syntax.DisplayName()} schema ({summary.TableCount} tables, {summary.RelationCount} relations)");
-                }
-                return 0;
+                    ["ok"] = true, ["valid"] = true, ["mode"] = "sqlddl",
+                    ["syntax"] = summary.Syntax.RawValue(), ["tableCount"] = summary.TableCount,
+                    ["relationCount"] = summary.RelationCount, ["diagramWidth"] = 0,
+                    ["diagramHeight"] = 0, ["renderDurationMs"] = 0
+                }, $"Valid {summary.Syntax.DisplayName()} schema ({summary.TableCount} tables, {summary.RelationCount} relations)");
             }
 
             if (mode == DiagramDocumentMode.Swagger)
             {
                 if (SwaggerValidator.Validate(source) is { } swaggerErr)
                     throw PlantUmlServiceException.FromSyntaxError(swaggerErr);
-
-                if (opts.JsonOutput)
+                return FinishWithOptionalLint(new Dictionary<string, object>
                 {
-                    PrintJson(new Dictionary<string, object>
-                    {
-                        ["ok"] = true,
-                        ["valid"] = true,
-                        ["mode"] = "swagger",
-                        ["diagramWidth"] = 0,
-                        ["diagramHeight"] = 0,
-                        ["renderDurationMs"] = 0
-                    });
-                }
-                else
-                {
-                    Console.WriteLine("Valid Swagger / OpenAPI specification");
-                }
-                return 0;
+                    ["ok"] = true, ["valid"] = true, ["mode"] = "swagger",
+                    ["diagramWidth"] = 0, ["diagramHeight"] = 0, ["renderDurationMs"] = 0
+                }, "Valid Swagger / OpenAPI specification");
             }
 
             if (mode == DiagramDocumentMode.Markdown)
             {
-                if (opts.JsonOutput)
+                return FinishWithOptionalLint(new Dictionary<string, object>
                 {
-                    PrintJson(new Dictionary<string, object>
-                    {
-                        ["ok"] = true,
-                        ["valid"] = true,
-                        ["mode"] = "markdown",
-                        ["diagramWidth"] = 0,
-                        ["diagramHeight"] = 0,
-                        ["renderDurationMs"] = 0
-                    });
-                }
-                else
-                {
-                    Console.WriteLine("Valid Markdown document");
-                }
-                return 0;
+                    ["ok"] = true, ["valid"] = true, ["mode"] = "markdown",
+                    ["diagramWidth"] = 0, ["diagramHeight"] = 0, ["renderDurationMs"] = 0
+                }, "Valid Markdown document");
             }
 
             if (mode == DiagramDocumentMode.JsonData)
@@ -634,48 +670,24 @@ public static class TopographCli
                 var flavor = JsonDataSupport.DetectFlavor(docPath, source);
                 if (JsonDataValidator.Validate(source, docPath, flavor) is { } jsonErr)
                     throw PlantUmlServiceException.FromSyntaxError(jsonErr);
-
-                if (opts.JsonOutput)
+                return FinishWithOptionalLint(new Dictionary<string, object>
                 {
-                    PrintJson(new Dictionary<string, object>
-                    {
-                        ["ok"] = true,
-                        ["valid"] = true,
-                        ["mode"] = "json",
-                        ["flavor"] = flavor.WireValue(),
-                        ["diagramWidth"] = 0,
-                        ["diagramHeight"] = 0,
-                        ["renderDurationMs"] = 0
-                    });
-                }
-                else
-                {
-                    Console.WriteLine($"Valid {flavor.DisplayName()} document");
-                }
-                return 0;
+                    ["ok"] = true, ["valid"] = true, ["mode"] = "json",
+                    ["flavor"] = flavor.WireValue(), ["diagramWidth"] = 0,
+                    ["diagramHeight"] = 0, ["renderDurationMs"] = 0
+                }, $"Valid {flavor.DisplayName()} document");
             }
 
             var result = await service.RenderSvgAsync(source, docPath).ConfigureAwait(false);
             if (result.SyntaxError is { } err)
                 throw PlantUmlServiceException.FromSyntaxError(err);
 
-            if (opts.JsonOutput)
+            return FinishWithOptionalLint(new Dictionary<string, object>
             {
-                PrintJson(new Dictionary<string, object>
-                {
-                    ["ok"] = true,
-                    ["valid"] = true,
-                    ["mode"] = "plantuml",
-                    ["diagramWidth"] = result.DiagramWidth,
-                    ["diagramHeight"] = result.DiagramHeight,
-                    ["renderDurationMs"] = result.RenderDurationMs
-                });
-            }
-            else
-            {
-                Console.WriteLine($"Valid diagram ({result.DiagramWidth}x{result.DiagramHeight}, {result.RenderDurationMs} ms)");
-            }
-            return 0;
+                ["ok"] = true, ["valid"] = true, ["mode"] = "plantuml",
+                ["diagramWidth"] = result.DiagramWidth, ["diagramHeight"] = result.DiagramHeight,
+                ["renderDurationMs"] = result.RenderDurationMs
+            }, $"Valid diagram ({result.DiagramWidth}x{result.DiagramHeight}, {result.RenderDurationMs} ms)");
         }
         catch (Exception ex)
         {
@@ -938,15 +950,20 @@ public static class TopographCli
     }
 
     public const string HelpText = $"""
-topograph {Version} — Headless PlantUML & BPMN CLI
+topograph {Version} — Headless Systems & Process Drafting CLI
 
 USAGE:
   topograph render [<file.puml> | -i <path|-> | --code <text>] [options]
-  topograph validate [<file.puml|file.bpmn|file.sql|file.dbml|file.json> | -i <path|-> | --code <text>] [--base-dir <dir>] [--json]
+  topograph validate [<file-or-dir> | -i <path|-> | --code <text>] [--base-dir <dir>] [--lint] [--strict] [--json]
   topograph extract-ddl <snapshot-or-dir> [-o <out.sql>] [--idempotent|--no-idempotent] [--json]
   topograph encode [<file.puml> | -i <path|-> | --code <text>] [--json]
   topograph templates [--json]
   topograph --version | --help
+
+VALIDATE / LINT OPTIONS:
+      --lint               Run workspace/design-code lint rules on a single file (automatic for directories)
+      --strict             Treat lint warnings as failures (exit code 2)
+      --json               Emit structured JSON result on stdout
 
 RENDER OPTIONS:
   -i, --input <path|->     Input .puml file path, or `-` to read from stdin
@@ -968,6 +985,6 @@ RENDER OPTIONS:
 EXIT CODES:
   0   Success
   1   CLI usage, I/O, or runtime error
-  2   PlantUML / BPMN syntax error
+  2   Syntax error or workspace lint failure
 """;
 }

@@ -26,8 +26,8 @@
 - [x] `0c99006` (2026-12-23) — Phase 1: Editor find/replace, workspace search, embedded PlantUML in Markdown, unified menus, and PicoWeb lifecycle *(Iteration 3: 25/25 xUnit, 16/16 `--self-test-ui`, CLI `validate` embed.md, live PicoWeb sync shutdown verified)*
 - [x] `fc66587` (2026-12-23) — Phase 2: Multi-window sessions, recent workspaces, in-app Manual, and keyboard shortcuts cheat sheet *(Iteration 4: 27/27 xUnit, 17/17 `--self-test-ui`, CLI `validate 02-plantuml.md`, 10 manual files bundled)*
 - [x] `75188a5` (2026-12-23) — Phase 3: Extended structured compare (SQL/DBML, OpenAPI, JSON/YAML) and live PG schema diff *(Iteration 5: 29/29 xUnit, 18/18 `--self-test-ui`, CLI `validate` SQL/JSON)*
-- [ ] `8ab7a13` (2026-12-23) — Add Markdown editor formatting toolbar, Edit submenu, and formatter engine
-- [ ] `c4307e0` (2026-12-23) — Phase 4: Command Palette, Workspace Design-Code Linting, CLI directory validation, and Manual sync
+- [x] `8ab7a13` (2026-12-23) — Add Markdown editor formatting toolbar, Edit submenu, and formatter engine *(Iteration 6: 31/31 xUnit, 19/19 `--self-test-ui`)*
+- [x] `c4307e0` (2026-12-23) — Phase 4: Command Palette, Workspace Design-Code Linting, CLI directory validation, and Manual sync *(Iteration 6: 31/31 xUnit, 19/19 `--self-test-ui`, CLI `validate <dir>` exit 0/2)*
 - [ ] `954420a` (2026-12-23) — Iteration 1: Fix Compare Snapshot sheet, shortcut conflicts, native Cmd+W tab close, CRLF formatter bug, and edge cases
 - [ ] `41c65da` (2026-12-23) — Iteration 2: Smart editor ergonomics, Markdown Outline inspector, and Markdown PDF/HTML export
 - [ ] `4a69ed7` (2026-12-23) — Iteration 3: Code hygiene — zero warnings, static regex hoisting, dead code removal, modularization

@@ -27,6 +27,8 @@
 | `⌘J` | Jump to Selection |
 | `⇧⌘F` | Search in Workspace |
 | `⌃Space` | Trigger Autocomplete |
+| `⇧⌘B` / `⌘I` | Markdown Bold / Italic |
+| `⇧⌘K` / `⌘K` | Markdown Inline Code / Link |
 
 ### View, Navigation & Commands
 | Shortcut | Action |

@@ -4,6 +4,17 @@
 
 Topograph renders GitHub-Flavored Markdown offline with local image resolution, relative file links, in-document `#anchor` navigation, Light/Grid/Dark backdrops, and zoom.
 
+### Formatting Toolbar
+
+When editing a Markdown file, a compact **formatting bar** appears directly above the code editor (and under **Edit → Markdown Format**):
+
+- **Headings**: Toggle `H1`, `H2`, or `H3` (replaces existing heading levels instead of stacking prefixes).
+- **Inline Styles**: **Bold** (`⇧⌘B`), *Italic* (`⌘I`), ~~Strikethrough~~, and `Inline Code` (`⇧⌘K`) — toggles cleanly on/off and selects placeholders automatically when nothing is selected.
+- **Lists & Quotes**: Bullet list, numbered list (auto-incrementing), task checklist (`- [ ]`), and blockquote.
+- **Insert Blocks**: Link (`⌘K`, URL-aware), Image, 3-column Table, Horizontal Rule, fenced Code Block, and one-click **Insert PlantUML Block** with live SVG preview.
+
+All formatting actions preserve native **Undo (`⌘Z`)**.
+
 ### Live Embedded PlantUML Blocks
 
 Any fenced code block tagged `plantuml` or `puml` renders **inline as a vector SVG diagram** using the local PlantUML engine:

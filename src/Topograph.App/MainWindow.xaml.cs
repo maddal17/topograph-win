@@ -195,6 +195,9 @@ public partial class MainWindow : Window
         });
         _vm.OpenManualRequested += chapterId => RunOnUi(() => OpenManual(chapterId));
         _vm.OpenShortcutsRequested += () => RunOnUi(() => new ShortcutsWindow(_vm.AppearanceTheme) { Owner = this }.ShowDialog());
+        _vm.OpenCommandPaletteRequested += () => RunOnUi(() => new CommandPaletteWindow(_vm) { Owner = this }.ShowDialog());
+        _vm.OpenLintDiagnosticsRequested += () => RunOnUi(() => new LintDiagnosticsWindow(_vm) { Owner = this }.ShowDialog());
+        _vm.ApplyMarkdownFormatRequested += action => RunOnUi(() => CodeEditor.ApplyMarkdownFormat(action));
         _vm.OpenCompareSnapshotRequested += () => RunOnUi(() => new CompareSnapshotWindow(_vm) { Owner = this }.ShowDialog());
         _vm.ThemeChanged += theme => RunOnUi(() => ApplyTheme(theme));
 
@@ -318,6 +321,7 @@ public partial class MainWindow : Window
         ComparePreview.CompareLensRequested += lens => RunOnUi(() => _vm.CompareLens = lens);
         ComparePreview.ZoomChangedFromViewport += z => RunOnUi(() => _vm.ZoomPercent = z);
         StructuredCompare.Bind(_vm);
+        MarkdownFormatBar.FormatRequested += action => _vm.ApplyMarkdownFormat(action);
     }
 
     private void RegisterShortcuts()
@@ -332,6 +336,11 @@ public partial class MainWindow : Window
         AddShortcut(Key.N, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.RequestNewWindow());
         AddShortcut(Key.F1, ModifierKeys.None, () => _vm.RequestOpenManual(null));
         AddShortcut(Key.OemQuestion, ModifierKeys.Control, () => _vm.RequestOpenShortcuts());
+        AddShortcut(Key.P, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.RequestCommandPalette());
+        AddShortcut(Key.I, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.RequestLintDiagnostics());
+        AddShortcut(Key.K, ModifierKeys.Control, () => { if (_vm.DocumentMode == DiagramDocumentMode.Markdown) _vm.ApplyMarkdownFormat(MarkdownFormatAction.Link); });
+        AddShortcut(Key.K, ModifierKeys.Control | ModifierKeys.Shift, () => { if (_vm.DocumentMode == DiagramDocumentMode.Markdown) _vm.ApplyMarkdownFormat(MarkdownFormatAction.InlineCode); });
+        AddShortcut(Key.I, ModifierKeys.Control, () => { if (_vm.DocumentMode == DiagramDocumentMode.Markdown) _vm.ApplyMarkdownFormat(MarkdownFormatAction.Italic); });
         AddShortcut(Key.N, ModifierKeys.Control | ModifierKeys.Alt, () => _vm.CreateNewDiagramInFolder());
         AddShortcut(Key.T, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.OpenTemplateManager());
         AddShortcut(Key.O, ModifierKeys.Control, () => _vm.OpenDocumentPanel());
@@ -431,6 +440,8 @@ public partial class MainWindow : Window
         bool canCompareDiagram = _vm.DocumentMode.SupportsCompareMode();
 
         SqlConsoleToolbar.Visibility = (hasDoc && isSqlDdl && !_vm.IsCompareModeActive) ? Visibility.Visible : Visibility.Collapsed;
+        MarkdownFormatBar.Visibility = (hasDoc && isMarkdown) ? Visibility.Visible : Visibility.Collapsed;
+        MenuMarkdownFormat.IsEnabled = hasDoc && isMarkdown;
         if (isSqlDdl)
         {
             SetToggleHighlight(SqlModeErBtn, _vm.SqlWorkbenchMode != SqlWorkbenchViewMode.Console);
@@ -966,6 +977,37 @@ public partial class MainWindow : Window
         {
             TelemetryGitButton.Visibility = Visibility.Collapsed;
         }
+        if (_vm.WorkspaceFolderPath is not null)
+        {
+            TelemetryLintButton.Visibility = Visibility.Visible;
+            if (_vm.WorkspaceLintReport is { } lint)
+            {
+                if (lint.ErrorCount > 0)
+                {
+                    TelemetryLintText.Text = $"✖ {lint.ErrorCount}  ⚠ {lint.WarningCount}";
+                    TelemetryLintText.SetResourceReference(TextBlock.ForegroundProperty, "AccentDangerBrush");
+                }
+                else if (lint.WarningCount > 0)
+                {
+                    TelemetryLintText.Text = $"⚠ {lint.WarningCount}";
+                    TelemetryLintText.SetResourceReference(TextBlock.ForegroundProperty, "AccentAmberBrush");
+                }
+                else
+                {
+                    TelemetryLintText.Text = "✓ 0";
+                    TelemetryLintText.SetResourceReference(TextBlock.ForegroundProperty, "AccentNominalBrush");
+                }
+            }
+            else
+            {
+                TelemetryLintText.Text = "LINT";
+                TelemetryLintText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
+            }
+        }
+        else
+        {
+            TelemetryLintButton.Visibility = Visibility.Collapsed;
+        }
         TelemetryPathText.Text = _vm.TelemetryBufferPath;
         TelemetryThemeText.Text = _vm.AppearanceTheme.StatusBadgeLabel();
 
@@ -1253,6 +1295,14 @@ public partial class MainWindow : Window
     private void OnMenuOpenFolderInNewWindowClick(object sender, RoutedEventArgs e) => _vm.RequestOpenFolderInNewWindow(null);
     private void OnMenuManualClick(object sender, RoutedEventArgs e) => _vm.RequestOpenManual(null);
     private void OnMenuShortcutsClick(object sender, RoutedEventArgs e) => _vm.RequestOpenShortcuts();
+    private void OnMenuCommandPaletteClick(object sender, RoutedEventArgs e) => _vm.RequestCommandPalette();
+    private void OnMenuLintDiagnosticsClick(object sender, RoutedEventArgs e) => _vm.RequestLintDiagnostics();
+
+    private void OnMarkdownFormatMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string tag } && Enum.TryParse<MarkdownFormatAction>(tag, out var action))
+            _vm.ApplyMarkdownFormat(action);
+    }
 
     private void OpenManual(string? chapterId)
     {

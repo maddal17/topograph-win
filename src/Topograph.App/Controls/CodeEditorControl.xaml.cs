@@ -142,6 +142,17 @@ public partial class CodeEditorControl : UserControl
         Editor.Focus();
     }
 
+    public void ApplyMarkdownFormat(MarkdownFormatAction action)
+    {
+        if (Editor.Document is null) return;
+        var res = MarkdownFormatter.ComputeEdit(action, Editor.Document.Text, Editor.SelectionStart, Editor.SelectionLength);
+        Editor.Document.Replace(res.ReplacementStart, res.ReplacementLength, res.ReplacementText);
+        Editor.Select(res.NewSelectionStart, res.NewSelectionLength);
+        var loc = Editor.Document.GetLocation(Math.Clamp(res.NewSelectionStart, 0, Editor.Document.TextLength));
+        Editor.ScrollToLine(loc.Line);
+        Editor.Focus();
+    }
+
     public void ScrollToLine(int line)
     {
         if (Editor.Document is null || Editor.Document.LineCount == 0) return;
