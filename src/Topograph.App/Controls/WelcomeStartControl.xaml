@@ -1,0 +1,106 @@
+<UserControl x:Class="Topograph.App.Controls.WelcomeStartControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource WindowBgBrush}">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="780"
+                    Margin="40,36,40,36"
+                    HorizontalAlignment="Center">
+            <!-- Header -->
+            <StackPanel Margin="0,0,0,24">
+                <TextBlock x:Name="WelcomeTitleText"
+                           FontSize="23"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource PrimaryTextBrush}"
+                           TextWrapping="Wrap" />
+                <TextBlock x:Name="WelcomePathText"
+                           Margin="0,5,0,0"
+                           FontFamily="Cascadia Mono, Consolas"
+                           FontSize="12"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           TextTrimming="CharacterEllipsis"
+                           Visibility="Collapsed" />
+                <TextBlock x:Name="WelcomeSubtitleText"
+                           Margin="0,5,0,0"
+                           FontSize="13"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           TextWrapping="Wrap" />
+            </StackPanel>
+
+            <!-- Start Actions -->
+            <TextBlock Text="START"
+                       FontFamily="Cascadia Mono, Consolas"
+                       FontWeight="Bold"
+                       FontSize="10.5"
+                       Foreground="{DynamicResource TertiaryTextBrush}"
+                       Margin="0,0,0,10" />
+            <UniformGrid x:Name="ActionsGrid" Columns="2" Margin="0,0,0,26" />
+
+            <!-- Templates Header -->
+            <DockPanel Margin="0,0,0,12">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="QuickBlankPumlButton"
+                            Style="{StaticResource FlatIconButtonStyle}"
+                            FontSize="11.5"
+                            Padding="8,2"
+                            Margin="0,0,6,0"
+                            Content="Blank PlantUML"
+                            Click="OnBlankPlantUmlClick" />
+                    <Button x:Name="QuickBlankBpmnButton"
+                            Style="{StaticResource FlatIconButtonStyle}"
+                            FontSize="11.5"
+                            Padding="8,2"
+                            Margin="0,0,6,0"
+                            Content="Blank BPMN"
+                            Click="OnBlankBpmnClick" />
+                    <Button x:Name="QuickBlankWhiteboardButton"
+                            Style="{StaticResource FlatIconButtonStyle}"
+                            FontSize="11.5"
+                            Padding="8,2"
+                            Margin="0,0,6,0"
+                            Content="Whiteboard"
+                            Click="OnBlankWhiteboardClick" />
+                    <Button x:Name="QuickBlankMarkdownButton"
+                            Style="{StaticResource FlatIconButtonStyle}"
+                            FontSize="11.5"
+                            Padding="8,2"
+                            Margin="0,0,8,0"
+                            Content="Blank Markdown"
+                            Click="OnBlankMarkdownClick" />
+                    <Button Style="{StaticResource FlatIconButtonStyle}"
+                            FontSize="11.5"
+                            Foreground="{DynamicResource AccentBrush}"
+                            Padding="6,2"
+                            Content="Manage Templates…"
+                            Click="OnManageTemplatesClick" />
+                </StackPanel>
+                <TextBlock Text="TEMPLATES"
+                           VerticalAlignment="Center"
+                           FontFamily="Cascadia Mono, Consolas"
+                           FontWeight="Bold"
+                           FontSize="10.5"
+                           Foreground="{DynamicResource TertiaryTextBrush}" />
+            </DockPanel>
+
+            <StackPanel x:Name="CustomTemplatesSection" Visibility="Collapsed" Margin="0,0,0,14">
+                <TextBlock Text="Custom Templates"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           Margin="0,0,0,8" />
+                <WrapPanel x:Name="CustomTemplatesPanel" Orientation="Horizontal" />
+            </StackPanel>
+
+            <StackPanel x:Name="BuiltInTemplatesSection">
+                <TextBlock x:Name="BuiltInTemplatesHeading"
+                           Text="Built-in Templates"
+                           FontSize="11"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource SecondaryTextBrush}"
+                           Margin="0,0,0,8"
+                           Visibility="Collapsed" />
+                <WrapPanel x:Name="BuiltInTemplatesPanel" Orientation="Horizontal" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

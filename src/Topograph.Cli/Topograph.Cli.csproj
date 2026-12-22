@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Topograph.Cli</RootNamespace>
+    <AssemblyName>topograph</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Topograph.Core\Topograph.Core.csproj" />
+  </ItemGroup>
+</Project>

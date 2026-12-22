@@ -1,0 +1,74 @@
+<Window x:Class="Topograph.App.Windows.ExportJpegWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Export High-Resolution JPEG"
+        Width="460"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{DynamicResource WindowBgBrush}">
+    <StackPanel Margin="20">
+        <TextBlock Text="Export High-Resolution JPEG" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
+        <TextBlock Text="Vector-rasterized with solid background compositing and embedded DPI metadata"
+                   FontSize="11.5"
+                   Foreground="{DynamicResource SecondaryTextBrush}"
+                   Margin="0,3,0,14" />
+
+        <TextBlock Text="Resolution Mode" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,0,0,6" />
+        <ComboBox x:Name="PresetCombo" SelectionChanged="OnPresetChanged" Margin="0,0,0,10">
+            <ComboBoxItem Content="1× Standard (96 DPI)" />
+            <ComboBoxItem Content="2× Retina (192 DPI)" />
+            <ComboBoxItem Content="3× Print / HD (288 DPI — Recommended)" />
+            <ComboBoxItem Content="4× Ultra 4K (384 DPI)" />
+            <ComboBoxItem Content="Custom Target Pixel Width" />
+        </ComboBox>
+
+        <DockPanel x:Name="CustomWidthPanel" Visibility="Collapsed" Margin="0,0,0,10">
+            <TextBlock Text="Target Width (px):" VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,10,0" />
+            <TextBox x:Name="CustomWidthBox"
+                     Style="{StaticResource BlueprintTextBoxStyle}"
+                     Width="110"
+                     HorizontalAlignment="Left"
+                     Text="2400"
+                     TextChanged="OnCustomWidthChanged" />
+        </DockPanel>
+
+        <Border Background="{DynamicResource CardBgBrush}"
+                BorderBrush="{DynamicResource HairlineBrush}"
+                BorderThickness="1"
+                CornerRadius="4"
+                Padding="10"
+                Margin="0,0,0,12">
+            <DockPanel>
+                <TextBlock Text="Estimated Output" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" />
+                <TextBlock x:Name="EstimateText"
+                           HorizontalAlignment="Right"
+                           FontFamily="Cascadia Mono, Consolas"
+                           FontSize="11.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource AccentBrush}" />
+            </DockPanel>
+        </Border>
+
+        <DockPanel Margin="0,0,0,4">
+            <TextBlock Text="JPEG Quality" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
+            <TextBlock x:Name="QualityValueText" HorizontalAlignment="Right" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" Foreground="{DynamicResource SecondaryTextBrush}" />
+        </DockPanel>
+        <Slider x:Name="QualitySlider" Minimum="0.70" Maximum="1.00" TickFrequency="0.01" IsSnapToTickEnabled="True" ValueChanged="OnQualityChanged" Margin="0,0,0,12" />
+
+        <DockPanel Margin="0,0,0,16">
+            <TextBlock Text="Opaque Background Fill (#RRGGBB)" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryTextBrush}" />
+            <TextBox x:Name="BgColorBox"
+                     Style="{StaticResource BlueprintTextBoxStyle}"
+                     Width="96"
+                     HorizontalAlignment="Right"
+                     FontFamily="Cascadia Mono, Consolas"
+                     Text="#FFFFFF" />
+        </DockPanel>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Style="{StaticResource BlueprintButtonStyle}" IsCancel="True" Click="OnCancelClick" Content="Cancel" Margin="0,0,8,0" />
+            <Button x:Name="ExportButton" Style="{StaticResource AccentButtonStyle}" IsDefault="True" Click="OnExportClick" Content="Export JPEG…" />
+        </StackPanel>
+    </StackPanel>
+</Window>

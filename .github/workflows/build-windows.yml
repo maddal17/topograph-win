@@ -1,0 +1,41 @@
+name: Build Windows Topograph
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Graphviz
+        run: choco install graphviz -y
+
+      - name: Build & Package Windows App
+        shell: pwsh
+        run: |
+          $env:PATH += ";C:\Program Files\Graphviz\bin"
+          ./scripts/build.ps1
+
+      - name: Upload Topograph Windows Bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Topograph-win-x64
+          path: dist/Topograph-win-x64.zip

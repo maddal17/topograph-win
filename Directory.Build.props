@@ -1,0 +1,14 @@
+<Project>
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
+    <Company>Topograph</Company>
+    <Product>Topograph</Product>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RollForward>LatestMajor</RollForward>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,1757 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Topograph Compare Overlay</title>
+<link rel="stylesheet" href="../bpmn/assets/diagram-js.css">
+<link rel="stylesheet" href="../bpmn/assets/bpmn-js.css">
+<link rel="stylesheet" href="../bpmn/assets/bpmn-font/css/bpmn-embedded.css">
+<style>
+  :root {
+    --ctx-opacity: 0.36;
+  }
+  html, body, #viewport {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    user-select: none;
+    position: relative;
+  }
+  body.backdrop-light {
+    background-color: #f4f6f9;
+  }
+  body.backdrop-grid {
+    background-color: #f8fafc;
+    background-image:
+      linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  body.backdrop-dark {
+    background-color: #161922;
+  }
+
+  #viewport {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    touch-action: none;
+  }
+  #viewport.panning {
+    cursor: grabbing;
+  }
+
+  .stage-layer {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .stage-layer.interactive {
+    pointer-events: auto;
+  }
+  .pan-canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+  .svg-card {
+    border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14);
+    line-height: 0;
+    background: rgba(255, 255, 255, 0.94);
+    position: relative;
+  }
+  body.backdrop-dark .svg-card {
+    background: rgba(22, 27, 38, 0.92);
+    box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+  }
+  .svg-card svg {
+    display: block;
+    border-radius: 8px;
+    overflow: visible;
+  }
+
+  /* Split Mode */
+  #split-container {
+    position: absolute;
+    inset: 0;
+    display: none;
+  }
+  #split-container.active {
+    display: flex;
+  }
+  .split-pane {
+    flex: 1 1 50%;
+    position: relative;
+    overflow: hidden;
+    border-right: 1px solid rgba(100, 116, 139, 0.3);
+  }
+  .split-pane:last-child {
+    border-right: none;
+  }
+  .split-label {
+    position: absolute;
+    top: 10px;
+    left: 12px;
+    z-index: 20;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    padding: 3px 9px;
+    border-radius: 6px;
+    backdrop-filter: blur(6px);
+    pointer-events: none;
+  }
+  .split-label.base {
+    background: rgba(220, 38, 38, 0.14);
+    color: #ef4444;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+  }
+  .split-label.target {
+    background: rgba(22, 163, 74, 0.14);
+    color: #22c55e;
+    border: 1px solid rgba(34, 197, 94, 0.35);
+  }
+
+  /* Swipe Curtain */
+  #swipe-divider {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: #06b6d4;
+    box-shadow: 0 0 12px rgba(6, 182, 212, 0.65);
+    z-index: 30;
+    display: none;
+    cursor: ew-resize;
+    pointer-events: auto;
+  }
+  #swipe-divider.active {
+    display: block;
+  }
+  #swipe-handle {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 26px;
+    height: 44px;
+    border-radius: 13px;
+    background: #0f172a;
+    border: 2px solid #22d3ee;
+    color: #22d3ee;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  }
+  .swipe-corner-pill {
+    position: absolute;
+    top: 10px;
+    z-index: 25;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 3px 8px;
+    border-radius: 5px;
+    pointer-events: none;
+    display: none;
+  }
+  .swipe-corner-pill.active {
+    display: block;
+  }
+  #swipe-pill-base {
+    left: 12px;
+    background: rgba(15, 23, 42, 0.78);
+    color: #fca5a5;
+    border: 1px solid rgba(248, 113, 113, 0.45);
+  }
+  #swipe-pill-target {
+    right: 12px;
+    background: rgba(15, 23, 42, 0.78);
+    color: #86efac;
+    border: 1px solid rgba(74, 222, 128, 0.45);
+  }
+
+  /* Blink & Drift Banners */
+  #blink-banner {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 40;
+    display: none;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(220, 38, 38, 0.9);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    pointer-events: none;
+  }
+  #blink-banner.active {
+    display: block;
+  }
+  #drift-banner {
+    position: fixed;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 38;
+    display: none;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.86);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    color: #fde68a;
+    font-size: 11px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  }
+  #drift-banner.active {
+    display: flex;
+  }
+  #drift-banner button {
+    border: 1px solid rgba(34, 211, 238, 0.6);
+    background: rgba(34, 211, 238, 0.16);
+    color: #67e8f9;
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  #drift-banner button:hover {
+    background: rgba(34, 211, 238, 0.28);
+  }
+
+  /* Semantic Diff SVG Highlight Classes */
+  body.backdrop-dark .djs-visual > rect,
+  body.backdrop-dark .djs-visual > circle,
+  body.backdrop-dark .djs-visual > polygon {
+    fill: #1f2937;
+    stroke: #cbd5e1;
+  }
+  body.backdrop-dark .djs-visual > path,
+  body.backdrop-dark .djs-visual > polyline {
+    stroke: #cbd5e1;
+  }
+  body.backdrop-dark .djs-visual text,
+  body.backdrop-dark .djs-label {
+    fill: #f1f5f9;
+  }
+
+  svg .cmp-unchanged {
+    opacity: var(--ctx-opacity) !important;
+    filter: saturate(0.25);
+    transition: opacity 0.14s ease;
+  }
+  svg .cmp-added {
+    opacity: 1 !important;
+    cursor: pointer;
+  }
+  svg .cmp-added .djs-visual > rect,
+  svg .cmp-added .djs-visual > circle,
+  svg .cmp-added .djs-visual > polygon,
+  svg g.cmp-added > rect,
+  svg g.cmp-added > ellipse,
+  svg g.cmp-added > polygon {
+    fill: rgba(34, 197, 94, 0.16) !important;
+    stroke: #16a34a !important;
+    stroke-width: 2.5px !important;
+  }
+  svg .cmp-added .djs-visual > path,
+  svg .cmp-added .djs-visual > polyline,
+  svg g.cmp-added > path,
+  svg g.cmp-added > line,
+  svg g.cmp-added > polyline,
+  svg g.cmp-added > polygon[points] {
+    stroke: #16a34a !important;
+    stroke-width: 2.5px !important;
+  }
+  svg g.cmp-added.message > polygon,
+  svg g.cmp-added.link > polygon {
+    fill: #16a34a !important;
+  }
+  svg g.cmp-added text {
+    fill: #15803d !important;
+  }
+  body.backdrop-dark svg g.cmp-added text {
+    fill: #86efac !important;
+  }
+
+  svg .cmp-removed-ghost {
+    opacity: 0.92 !important;
+    cursor: pointer;
+  }
+  svg .cmp-removed-ghost.cmp-removed-ghost-colliding {
+    opacity: 0.28 !important;
+  }
+  svg .cmp-removed-ghost .djs-visual > rect,
+  svg .cmp-removed-ghost .djs-visual > circle,
+  svg .cmp-removed-ghost .djs-visual > polygon,
+  svg g.cmp-removed-ghost > rect,
+  svg g.cmp-removed-ghost > ellipse,
+  svg g.cmp-removed-ghost > polygon {
+    fill: rgba(239, 68, 68, 0.14) !important;
+    stroke: #ef4444 !important;
+    stroke-width: 2.3px !important;
+    stroke-dasharray: 6 4 !important;
+  }
+  svg .cmp-removed-ghost.message > polygon,
+  svg .cmp-removed-ghost.link > polygon {
+    fill: #ef4444 !important;
+  }
+  svg .cmp-removed-ghost .djs-visual > path,
+  svg .cmp-removed-ghost .djs-visual > polyline,
+  svg g.cmp-removed-ghost > path,
+  svg g.cmp-removed-ghost > line,
+  svg g.cmp-removed-ghost > polyline {
+    stroke: #ef4444 !important;
+    stroke-width: 2.3px !important;
+    stroke-dasharray: 6 4 !important;
+  }
+  svg .cmp-removed-ghost text {
+    fill: #dc2626 !important;
+  }
+  body.backdrop-dark svg .cmp-removed-ghost text {
+    fill: #fca5a5 !important;
+  }
+
+  svg .cmp-modified {
+    opacity: 1 !important;
+    cursor: pointer;
+  }
+  svg .cmp-modified .djs-visual > rect,
+  svg .cmp-modified .djs-visual > circle,
+  svg .cmp-modified .djs-visual > polygon,
+  svg g.cmp-modified > rect,
+  svg g.cmp-modified > ellipse,
+  svg g.cmp-modified > polygon {
+    fill: rgba(245, 158, 11, 0.18) !important;
+    stroke: #d97706 !important;
+    stroke-width: 2.5px !important;
+  }
+  svg .cmp-modified .djs-visual > path,
+  svg .cmp-modified .djs-visual > polyline,
+  svg g.cmp-modified > path,
+  svg g.cmp-modified > line,
+  svg g.cmp-modified > polyline {
+    stroke: #d97706 !important;
+    stroke-width: 2.5px !important;
+  }
+  svg g.cmp-modified text {
+    fill: #b45309 !important;
+  }
+  body.backdrop-dark svg g.cmp-modified text {
+    fill: #fcd34d !important;
+  }
+
+  svg .cmp-moved {
+    opacity: 1 !important;
+    cursor: pointer;
+  }
+  svg .cmp-moved .djs-visual > rect,
+  svg .cmp-moved .djs-visual > circle,
+  svg .cmp-moved .djs-visual > polygon {
+    stroke: #06b6d4 !important;
+    stroke-width: 2.2px !important;
+  }
+  svg .cmp-moved .djs-visual > path,
+  svg .cmp-moved .djs-visual > polyline {
+    stroke: #06b6d4 !important;
+    stroke-width: 2.2px !important;
+  }
+  svg .cmp-moved-ghost {
+    opacity: 0.42 !important;
+    pointer-events: none;
+  }
+  svg .cmp-moved-ghost .djs-visual > rect,
+  svg .cmp-moved-ghost .djs-visual > circle,
+  svg .cmp-moved-ghost .djs-visual > polygon,
+  svg .cmp-moved-ghost .djs-visual > path,
+  svg .cmp-moved-ghost .djs-visual > polyline {
+    fill: rgba(6, 182, 212, 0.08) !important;
+    stroke: #06b6d4 !important;
+    stroke-width: 1.8px !important;
+    stroke-dasharray: 4 3 !important;
+  }
+
+  svg .cmp-selected-outline {
+    filter: drop-shadow(0 0 8px rgba(34, 211, 238, 0.85)) !important;
+  }
+
+  @keyframes cmpPulse {
+    0% { stroke-opacity: 1; stroke-width: 4; }
+    50% { stroke-opacity: 0.35; stroke-width: 9; }
+    100% { stroke-opacity: 1; stroke-width: 4; }
+  }
+  .cmp-spotlight-ring {
+    fill: none;
+    stroke: #22d3ee;
+    stroke-width: 4;
+    rx: 8;
+    ry: 8;
+    pointer-events: none;
+    animation: cmpPulse 0.9s ease-in-out 2;
+  }
+
+  /* Hover Diff Popover */
+  #diff-popover {
+    position: fixed;
+    z-index: 60;
+    display: none;
+    max-width: 310px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.94);
+    border: 1px solid rgba(51, 65, 85, 0.9);
+    color: #e2e8f0;
+    font-size: 11.5px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+    pointer-events: none;
+  }
+  #diff-popover.active {
+    display: block;
+  }
+  .pop-header {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+    font-weight: 700;
+  }
+  .pop-badge {
+    font-size: 9.5px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .pop-badge.added { background: rgba(34, 197, 94, 0.22); color: #4ade80; }
+  .pop-badge.removed { background: rgba(239, 68, 68, 0.22); color: #f87171; }
+  .pop-badge.modified { background: rgba(245, 158, 11, 0.22); color: #fbbf24; }
+  .pop-badge.moved { background: rgba(6, 182, 212, 0.22); color: #22d3ee; }
+  .pop-sub {
+    color: #94a3b8;
+    font-size: 10.5px;
+    margin-bottom: 4px;
+  }
+  .pop-prop {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10.5px;
+    padding: 3px 5px;
+    margin-top: 3px;
+    border-radius: 4px;
+    background: rgba(30, 41, 59, 0.8);
+    word-break: break-word;
+  }
+  .pop-old { color: #fca5a5; text-decoration: line-through; }
+  .pop-new { color: #86efac; }
+
+  #empty-state {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    color: #64748b;
+    font-size: 13px;
+    padding: 20px 28px;
+    background: rgba(255, 255, 255, 0.88);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
+    display: none;
+  }
+  body.backdrop-dark #empty-state {
+    background: rgba(30, 41, 59, 0.88);
+    color: #cbd5e1;
+  }
+
+  #hint {
+    position: fixed;
+    right: 10px;
+    bottom: 8px;
+    font-size: 10.5px;
+    color: rgba(100, 116, 139, 0.85);
+    background: rgba(255, 255, 255, 0.65);
+    backdrop-filter: blur(4px);
+    padding: 2px 7px;
+    border-radius: 5px;
+    pointer-events: none;
+    z-index: 20;
+  }
+  body.backdrop-dark #hint {
+    color: rgba(203, 213, 225, 0.8);
+    background: rgba(15, 23, 42, 0.72);
+  }
+
+  /* Offscreen BPMN SVG rasterizers - MUST remain laid out (never display:none) */
+  .bpmn-offscreen {
+    position: fixed;
+    left: -14000px;
+    top: -14000px;
+    width: 1600px;
+    height: 1000px;
+    visibility: hidden;
+    pointer-events: none;
+  }
+</style>
+</head>
+<body class="backdrop-grid">
+  <div id="viewport">
+    <!-- Single / Diff / Onion / Swipe Layers -->
+    <div id="layer-base" class="stage-layer interactive">
+      <div id="canvas-base" class="pan-canvas">
+        <div id="host-base" class="svg-card"></div>
+      </div>
+    </div>
+
+    <div id="layer-target" class="stage-layer">
+      <div id="canvas-target" class="pan-canvas">
+        <div id="host-target" class="svg-card"></div>
+      </div>
+    </div>
+
+    <!-- Split Side-by-Side Mode -->
+    <div id="split-container">
+      <div id="split-left" class="split-pane">
+        <div id="split-label-base" class="split-label base">BASE</div>
+        <div id="canvas-split-base" class="pan-canvas">
+          <div id="host-split-base" class="svg-card"></div>
+        </div>
+      </div>
+      <div id="split-right" class="split-pane">
+        <div id="split-label-target" class="split-label target">TARGET</div>
+        <div id="canvas-split-target" class="pan-canvas">
+          <div id="host-split-target" class="svg-card"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="swipe-pill-base" class="swipe-corner-pill">BASE</div>
+    <div id="swipe-pill-target" class="swipe-corner-pill">TARGET</div>
+    <div id="swipe-divider"><div id="swipe-handle">⇄</div></div>
+
+    <div id="empty-state">Preparing diagram comparison…</div>
+    <div id="hint">Drag to pan • ⌘+Scroll to zoom • Double-click to fit • Hold Space in Onion to blink Base</div>
+  </div>
+
+  <div id="blink-banner">SHOWING BASE (release Space for Target)</div>
+  <div id="drift-banner">
+    <span id="drift-text">Layout reflow detected</span>
+    <button id="drift-split-btn" type="button">Switch to Side-by-Side</button>
+  </div>
+  <div id="diff-popover"></div>
+
+  <div id="bpmn-offscreen-base" class="bpmn-offscreen"></div>
+  <div id="bpmn-offscreen-target" class="bpmn-offscreen"></div>
+
+<script src="../bpmn/bpmn-modeler-bundle.min.js"></script>
+<script>
+(() => {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const XLINK_NS = 'http://www.w3.org/1999/xlink';
+
+  const viewport = document.getElementById('viewport');
+  const layerBase = document.getElementById('layer-base');
+  const layerTarget = document.getElementById('layer-target');
+  const canvasBase = document.getElementById('canvas-base');
+  const canvasTarget = document.getElementById('canvas-target');
+  const hostBase = document.getElementById('host-base');
+  const hostTarget = document.getElementById('host-target');
+
+  const splitContainer = document.getElementById('split-container');
+  const splitLeft = document.getElementById('split-left');
+  const canvasSplitBase = document.getElementById('canvas-split-base');
+  const canvasSplitTarget = document.getElementById('canvas-split-target');
+  const hostSplitBase = document.getElementById('host-split-base');
+  const hostSplitTarget = document.getElementById('host-split-target');
+  const splitLabelBase = document.getElementById('split-label-base');
+  const splitLabelTarget = document.getElementById('split-label-target');
+
+  const swipeDivider = document.getElementById('swipe-divider');
+  const swipePillBase = document.getElementById('swipe-pill-base');
+  const swipePillTarget = document.getElementById('swipe-pill-target');
+  const blinkBanner = document.getElementById('blink-banner');
+  const driftBanner = document.getElementById('drift-banner');
+  const driftText = document.getElementById('drift-text');
+  const driftSplitBtn = document.getElementById('drift-split-btn');
+  const popover = document.getElementById('diff-popover');
+  const emptyState = document.getElementById('empty-state');
+  const hintEl = document.getElementById('hint');
+
+  const isMac = /mac/i.test(navigator.platform || navigator.userAgent || '');
+  if (hintEl) {
+    const zoomKey = isMac ? '⌘+Scroll' : 'Ctrl+Scroll';
+    hintEl.textContent = `Drag to pan • ${zoomKey} to zoom • Double-click to fit • Hold Space in Onion to blink Base`;
+  }
+
+  function postToHost(name, payload) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[name]) {
+      window.webkit.messageHandlers[name].postMessage(payload);
+    } else if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage({ type: name, payload });
+    }
+  }
+
+  // State
+  let payload = null;
+  let options = {
+    lens: 'diff',
+    onionOpacity: 0.5,
+    contextOpacity: 0.36,
+    autoAlign: true,
+    showAdded: true,
+    showRemoved: true,
+    showModified: true,
+    showMoved: true,
+    selectedItemId: null
+  };
+  let swipeRatio = 0.5;
+  let isBlinkingBase = false;
+  let ready = false;
+  let layoutDriftPx = 0;
+  let collidingGhostCount = 0;
+
+  let naturalWidth = 0;
+  let naturalHeight = 0;
+  let scale = 1.0;
+  let panX = 32;
+  let panY = 32;
+  let hasInitialFit = false;
+  let userModifiedView = false;
+
+  // Offscreen BPMN instances + XML cache
+  let bpmnBaseModeler = null;
+  let bpmnTargetModeler = null;
+  let lastBaseXML = '';
+  let lastTargetXML = '';
+  let cachedBaseBpmnSVG = '';
+  let cachedTargetBpmnSVG = '';
+  let renderQueue = Promise.resolve();
+
+  function applyTransform() {
+    const t = `translate3d(${panX}px, ${panY}px, 0) scale(${scale})`;
+    canvasBase.style.transform = t;
+    canvasTarget.style.transform = t;
+    canvasSplitBase.style.transform = t;
+    canvasSplitTarget.style.transform = t;
+  }
+
+  function notifyZoom() {
+    const pct = Math.max(15, Math.min(500, Math.round(scale * 100)));
+    postToHost('zoomChanged', pct);
+  }
+
+  function fitAndCenter(notify) {
+    const isSplit = options.lens === 'split';
+    const vw = isSplit ? (splitLeft.clientWidth || viewport.clientWidth / 2) : viewport.clientWidth;
+    const vh = viewport.clientHeight;
+    if (!naturalWidth || !naturalHeight || vw < 40 || vh < 40) return;
+    const availW = Math.max(60, vw - 56);
+    const minTop = isSplit ? 44 : 16;
+    const availH = Math.max(60, vh - (isSplit ? 88 : 76));
+    scale = Math.max(0.15, Math.min(1.5, Math.min(availW / naturalWidth, availH / naturalHeight)));
+    panX = Math.round((vw - naturalWidth * scale) / 2);
+    panY = Math.round(Math.max(minTop, (vh - naturalHeight * scale) / 2 - (isSplit ? 0 : 8)));
+    hasInitialFit = true;
+    applyTransform();
+    if (notify) notifyZoom();
+  }
+
+  function parseSvgElement(svgText) {
+    if (!svgText || !svgText.trim()) return null;
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(svgText, 'image/svg+xml');
+    const el = doc.documentElement;
+    if (!el || el.nodeName.toLowerCase() !== 'svg') return null;
+    return document.importNode(el, true);
+  }
+
+  function parseSvgViewBox(svgEl) {
+    const vbAttr = svgEl.getAttribute('viewBox');
+    if (vbAttr) {
+      const parts = vbAttr.trim().split(/[\s,]+/).map(Number);
+      if (parts.length === 4 && parts.every(Number.isFinite) && parts[2] > 0 && parts[3] > 0) {
+        return { x: parts[0], y: parts[1], width: parts[2], height: parts[3] };
+      }
+    }
+    let w = parseFloat(svgEl.getAttribute('width'));
+    let h = parseFloat(svgEl.getAttribute('height'));
+    if (!Number.isFinite(w) || w <= 0) w = 800;
+    if (!Number.isFinite(h) || h <= 0) h = 600;
+    return { x: 0, y: 0, width: w, height: h };
+  }
+
+  function scopeSvgIds(svgEl, prefix) {
+    const idMap = new Map();
+    const withId = svgEl.querySelectorAll('[id]');
+    for (const el of withId) {
+      const oldId = el.getAttribute('id');
+      if (!oldId) continue;
+      const newId = prefix + oldId;
+      idMap.set(oldId, newId);
+      el.setAttribute('id', newId);
+    }
+    if (idMap.size === 0) return;
+
+    const urlRefAttrs = ['clip-path', 'mask', 'filter', 'marker-start', 'marker-mid', 'marker-end', 'fill', 'stroke'];
+    const hrefAttrs = ['href', 'xlink:href'];
+    const all = [svgEl, ...svgEl.querySelectorAll('*')];
+
+    for (const el of all) {
+      for (const attr of urlRefAttrs) {
+        const val = el.getAttribute(attr);
+        if (val && val.includes('url(#')) {
+          el.setAttribute(attr, val.replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${idMap.get(id) || id})`));
+        }
+      }
+      for (const attr of hrefAttrs) {
+        const val = el.getAttribute(attr);
+        if (val && val.startsWith('#')) {
+          const refId = val.slice(1);
+          if (idMap.has(refId)) el.setAttribute(attr, '#' + idMap.get(refId));
+        }
+      }
+      const styleVal = el.getAttribute('style');
+      if (styleVal && styleVal.includes('url(#')) {
+        el.setAttribute('style', styleVal.replace(/url\(#([^)]+)\)/g, (_, id) => `url(#${idMap.get(id) || id})`));
+      }
+    }
+  }
+
+  function stripOpaqueRootBackground(svgEl, vb) {
+    svgEl.style.background = 'transparent';
+    const rects = svgEl.querySelectorAll('rect');
+    for (const r of rects) {
+      if (r.closest('.djs-element') || r.closest('.entity') || r.closest('.participant') || r.closest('.cluster')) continue;
+      const rw = parseFloat(r.getAttribute('width'));
+      const rh = parseFloat(r.getAttribute('height'));
+      const fill = (r.getAttribute('fill') || r.style.fill || '').toLowerCase();
+      if (rw >= vb.width * 0.85 && rh >= vb.height * 0.85 && fill && fill !== 'none' && fill !== 'transparent') {
+        r.setAttribute('fill', 'none');
+        r.style.fill = 'none';
+      }
+    }
+  }
+
+  function createSvgNode(tag, attrs = {}) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (v !== null && v !== undefined) el.setAttribute(k, String(v));
+    }
+    return el;
+  }
+
+  function drawBadgePill(parent, x, y, symbol, bgHex) {
+    const g = createSvgNode('g', { transform: `translate(${x}, ${y})`, 'pointer-events': 'none' });
+    g.appendChild(createSvgNode('circle', {
+      cx: 0, cy: 0, r: 9.5,
+      fill: bgHex, stroke: '#ffffff', 'stroke-width': 1.8
+    }));
+    const txt = createSvgNode('text', {
+      x: 0, y: 3.8,
+      'text-anchor': 'middle',
+      fill: '#ffffff',
+      'font-size': 11,
+      'font-weight': 'bold',
+      'font-family': '-apple-system, BlinkMacSystemFont, sans-serif'
+    });
+    txt.textContent = symbol;
+    g.appendChild(txt);
+    parent.appendChild(g);
+  }
+
+  async function ensureBpmnSVGs(baseXml, targetXml) {
+    if (typeof window.BpmnJS !== 'function') {
+      throw new Error('BPMN renderer bundle is unavailable.');
+    }
+    if (!bpmnBaseModeler) {
+      bpmnBaseModeler = new window.BpmnJS({ container: '#bpmn-offscreen-base' });
+    }
+    if (!bpmnTargetModeler) {
+      bpmnTargetModeler = new window.BpmnJS({ container: '#bpmn-offscreen-target' });
+    }
+    if (baseXml !== lastBaseXML) {
+      await bpmnBaseModeler.importXML(baseXml);
+      const { svg } = await bpmnBaseModeler.saveSVG();
+      cachedBaseBpmnSVG = svg;
+      lastBaseXML = baseXml;
+    }
+    if (targetXml !== lastTargetXML) {
+      await bpmnTargetModeler.importXML(targetXml);
+      const { svg } = await bpmnTargetModeler.saveSVG();
+      cachedTargetBpmnSVG = svg;
+      lastTargetXML = targetXml;
+    }
+    return { baseSVG: cachedBaseBpmnSVG, targetSVG: cachedTargetBpmnSVG };
+  }
+
+  function buildLookupMaps(report) {
+    const itemById = new Map();
+    const itemByTargetId = new Map();
+    const itemByBaseId = new Map();
+    const unchangedBase = new Set(report?.unchangedBaseIds || []);
+    const unchangedTarget = new Set(report?.unchangedTargetIds || []);
+
+    for (const item of (report?.items || [])) {
+      itemById.set(item.id, item);
+      if (item.targetElementId) itemByTargetId.set(item.targetElementId, item);
+      if (item.baseElementId) itemByBaseId.set(item.baseElementId, item);
+    }
+    return { itemById, itemByTargetId, itemByBaseId, unchangedBase, unchangedTarget };
+  }
+
+  function attachDiffInteractions(rootSvg, itemById) {
+    const nodes = rootSvg.querySelectorAll('[data-diff-id]');
+    for (const el of nodes) {
+      const diffId = el.getAttribute('data-diff-id');
+      const item = itemById.get(diffId);
+      if (!item) continue;
+
+      if (options.selectedItemId && options.selectedItemId === diffId) {
+        el.classList.add('cmp-selected-outline');
+      }
+
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        options.selectedItemId = diffId;
+        highlightSelectedInDOM();
+        postToHost('compareItemSelected', { itemId: diffId });
+      });
+
+      el.addEventListener('mouseenter', (ev) => {
+        showPopover(item, ev.clientX, ev.clientY);
+      });
+      el.addEventListener('mousemove', (ev) => {
+        positionPopover(ev.clientX, ev.clientY);
+      });
+      el.addEventListener('mouseleave', () => {
+        popover.classList.remove('active');
+      });
+    }
+  }
+
+  function highlightSelectedInDOM() {
+    for (const el of document.querySelectorAll('.cmp-selected-outline')) {
+      el.classList.remove('cmp-selected-outline');
+    }
+    if (!options.selectedItemId) return;
+    for (const el of document.querySelectorAll(`[data-diff-id="${CSS.escape(options.selectedItemId)}"]`)) {
+      el.classList.add('cmp-selected-outline');
+    }
+  }
+
+  function showPopover(item, x, y) {
+    const badgeLabel = item.kind.toUpperCase();
+    let html = `<div class="pop-header"><span class="pop-badge ${item.kind}">${badgeLabel}</span><span>${escapeHtml(item.label || item.elementType)}</span></div>`;
+    html += `<div class="pop-sub">${escapeHtml(item.elementType)} • ${escapeHtml(item.summary)}</div>`;
+    if (item.propertyDiffs && item.propertyDiffs.length > 0) {
+      for (const pd of item.propertyDiffs.slice(0, 5)) {
+        html += `<div class="pop-prop"><strong>${escapeHtml(pd.field)}:</strong> `;
+        if (pd.beforeValue) html += `<span class="pop-old">${escapeHtml(pd.beforeValue)}</span> `;
+        if (pd.beforeValue && pd.afterValue) html += `→ `;
+        if (pd.afterValue) html += `<span class="pop-new">${escapeHtml(pd.afterValue)}</span>`;
+        html += `</div>`;
+      }
+    }
+    popover.innerHTML = html;
+    popover.classList.add('active');
+    positionPopover(x, y);
+  }
+
+  function positionPopover(x, y) {
+    const pad = 14;
+    const rect = popover.getBoundingClientRect();
+    const maxX = window.innerWidth - rect.width - 10;
+    const maxY = window.innerHeight - rect.height - 10;
+    popover.style.left = Math.max(8, Math.min(maxX, x + pad)) + 'px';
+    popover.style.top = Math.max(8, Math.min(maxY, y + pad)) + 'px';
+  }
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+  }
+
+  function getEffectiveAlignment(report) {
+    if (!options.autoAlign || !report) return { dx: 0, dy: 0 };
+    return { dx: report.alignOffsetX || 0, dy: report.alignOffsetY || 0 };
+  }
+
+  function unionViewBox(vbA, vbB, dx = 0, dy = 0, pad = 24) {
+    const minX = Math.min(vbA.x + dx, vbB.x) - pad;
+    const minY = Math.min(vbA.y + dy, vbB.y) - pad;
+    const maxX = Math.max(vbA.x + vbA.width + dx, vbB.x + vbB.width) + pad;
+    const maxY = Math.max(vbA.y + vbA.height + dy, vbB.y + vbB.height) + pad;
+    return { x: minX, y: minY, width: Math.max(100, maxX - minX), height: Math.max(100, maxY - minY) };
+  }
+
+  // Semantic Group Matching for PlantUML SVG Overlay
+  function extractPlantUMLSemanticGroups(svgEl) {
+    const groups = [];
+    const candidates = svgEl.querySelectorAll('g.entity, g.participant, g.message, g.link, g.cluster, g.note, g.divider, g[data-qualified-name]');
+    const seen = new Set();
+    for (const g of candidates) {
+      if (seen.has(g)) continue;
+      seen.add(g);
+      const qn = g.getAttribute('data-qualified-name') || '';
+      const cls = (g.getAttribute('class') || '').split(/\s+/).filter(Boolean).sort().join('.');
+      let texts = Array.from(g.querySelectorAll('text')).map(t => (t.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean);
+      // Strip PlantUML sequence autonumber prefix so renumbered steps still match cleanly
+      if (g.classList.contains('message') && texts.length > 1 && /^\d+(?:\.\d+)*\.?$/.test(texts[0])) {
+        texts = texts.slice(1);
+      }
+      const labelKey = texts.join(' | ');
+      const key = qn ? `qn:${qn}` : `${cls}::${labelKey}`;
+      if (!key || key === '::') continue;
+      let bbox = null;
+      try {
+        const b = g.getBBox();
+        if (b && b.width > 0 && b.height > 0) bbox = { x: b.x, y: b.y, width: b.width, height: b.height };
+      } catch (_) {}
+      groups.push({ el: g, key, labelKey, bbox });
+    }
+    return groups;
+  }
+
+  function rectsOverlap(a, b, pad = 2) {
+    if (!a || !b) return false;
+    return !(a.x + a.width + pad <= b.x || b.x + b.width + pad <= a.x || a.y + a.height + pad <= b.y || b.y + b.height + pad <= a.y);
+  }
+
+  function median(arr) {
+    if (!arr.length) return 0;
+    const s = [...arr].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  }
+
+  // Build Composite Views
+  function renderBPMNSemanticComposite(baseSvgText, targetSvgText, report) {
+    const baseSvg = parseSvgElement(baseSvgText);
+    const targetSvg = parseSvgElement(targetSvgText);
+    if (!baseSvg || !targetSvg) throw new Error('Invalid BPMN SVG output.');
+
+    scopeSvgIds(baseSvg, 'cmpb_');
+    scopeSvgIds(targetSvg, 'cmpt_');
+
+    const { dx, dy } = getEffectiveAlignment(report);
+    const vbBase = parseSvgViewBox(baseSvg);
+    const vbTarget = parseSvgViewBox(targetSvg);
+    const vbUnion = unionViewBox(vbBase, vbTarget, dx, dy, 32);
+
+    const { itemById, itemByTargetId, unchangedTarget } = buildLookupMaps(report);
+
+    const composite = createSvgNode('svg', {
+      viewBox: `${vbUnion.x} ${vbUnion.y} ${vbUnion.width} ${vbUnion.height}`,
+      width: Math.round(vbUnion.width),
+      height: Math.round(vbUnion.height)
+    });
+
+    // Copy defs from both SVGs
+    for (const d of targetSvg.querySelectorAll('defs')) composite.appendChild(d.cloneNode(true));
+    for (const d of baseSvg.querySelectorAll('defs')) composite.appendChild(d.cloneNode(true));
+
+    // Append Target root viewport content
+    const targetRoot = createSvgNode('g', { id: 'cmp-target-layer' });
+    for (const child of Array.from(targetSvg.children)) {
+      if (child.nodeName.toLowerCase() === 'defs') continue;
+      targetRoot.appendChild(child);
+    }
+    composite.appendChild(targetRoot);
+
+    const overlayLayer = createSvgNode('g', { id: 'cmp-overlay-layer' });
+    composite.appendChild(overlayLayer);
+
+    // Style Target elements
+    const targetElements = targetRoot.querySelectorAll('.djs-element[data-element-id]');
+    for (const el of targetElements) {
+      const rawId = el.getAttribute('data-element-id') || '';
+      const logicalId = rawId.endsWith('_label') ? rawId.slice(0, -6) : rawId;
+      const isLabel = rawId.endsWith('_label');
+      const item = itemByTargetId.get(logicalId);
+
+      if (item) {
+        let cls = '';
+        if (item.kind === 'added') cls = options.showAdded ? 'cmp-added' : 'cmp-unchanged';
+        else if (item.kind === 'modified') cls = options.showModified ? 'cmp-modified' : 'cmp-unchanged';
+        else if (item.kind === 'moved') cls = options.showMoved ? 'cmp-moved' : 'cmp-unchanged';
+
+        if (cls) el.classList.add(cls);
+        el.setAttribute('data-diff-id', item.id);
+
+        if (!isLabel && cls !== 'cmp-unchanged' && item.targetBounds) {
+          const b = item.targetBounds;
+          const badgeColor = item.kind === 'added' ? '#16a34a' : (item.kind === 'modified' ? '#d97706' : '#0891b2');
+          const sym = item.kind === 'added' ? '+' : (item.kind === 'modified' ? '~' : '↔');
+          drawBadgePill(overlayLayer, b.x + b.width - 2, b.y + 2, sym, badgeColor);
+        }
+      } else if (unchangedTarget.has(logicalId)) {
+        el.classList.add('cmp-unchanged');
+      }
+    }
+
+    // Ghost layer for Removed & Moved elements from Base
+    const ghostGroup = createSvgNode('g', { id: 'cmp-base-ghosts', transform: `translate(${dx}, ${dy})` });
+    for (const item of (report.items || [])) {
+      if (item.kind === 'removed' && options.showRemoved && item.baseElementId) {
+        const bEl = baseSvg.querySelector(`.djs-element[data-element-id="${CSS.escape(item.baseElementId)}"]`);
+        if (bEl) {
+          const clone = bEl.cloneNode(true);
+          clone.classList.add('cmp-removed-ghost');
+          clone.setAttribute('data-diff-id', item.id);
+          ghostGroup.appendChild(clone);
+        }
+        const bLbl = baseSvg.querySelector(`.djs-element[data-element-id="${CSS.escape(item.baseElementId + '_label')}"]`);
+        if (bLbl) {
+          const lClone = bLbl.cloneNode(true);
+          lClone.classList.add('cmp-removed-ghost');
+          lClone.setAttribute('data-diff-id', item.id);
+          ghostGroup.appendChild(lClone);
+        }
+        if (item.baseBounds) {
+          drawBadgePill(ghostGroup, item.baseBounds.x + item.baseBounds.width - 2, item.baseBounds.y + 2, '−', '#dc2626');
+        }
+      } else if (item.kind === 'moved' && options.showMoved && item.baseElementId) {
+        const bEl = baseSvg.querySelector(`.djs-element[data-element-id="${CSS.escape(item.baseElementId)}"]`);
+        if (bEl) {
+          const clone = bEl.cloneNode(true);
+          clone.classList.add('cmp-moved-ghost');
+          ghostGroup.appendChild(clone);
+        }
+        if (item.baseBounds && item.targetBounds) {
+          const bx = item.baseBounds.x + item.baseBounds.width / 2;
+          const by = item.baseBounds.y + item.baseBounds.height / 2;
+          const tx = item.targetBounds.x + item.targetBounds.width / 2 - dx;
+          const ty = item.targetBounds.y + item.targetBounds.height / 2 - dy;
+          ghostGroup.appendChild(createSvgNode('line', {
+            x1: bx, y1: by, x2: tx, y2: ty,
+            stroke: '#06b6d4', 'stroke-width': 2, 'stroke-dasharray': '5 4'
+          }));
+          ghostGroup.appendChild(createSvgNode('circle', {
+            cx: bx, cy: by, r: 3.5, fill: '#06b6d4'
+          }));
+        }
+      }
+    }
+    overlayLayer.appendChild(ghostGroup);
+
+    hostBase.innerHTML = '';
+    hostBase.appendChild(composite);
+    attachDiffInteractions(composite, itemById);
+
+    naturalWidth = vbUnion.width;
+    naturalHeight = vbUnion.height;
+    composite.style.width = naturalWidth + 'px';
+    composite.style.height = naturalHeight + 'px';
+    layoutDriftPx = 0;
+  }
+
+  function renderPlantUMLUnifiedDiff(mergedSvgText, report) {
+    const svgEl = parseSvgElement(mergedSvgText);
+    if (!svgEl) throw new Error('Failed to parse unified PlantUML SVG.');
+    const vb = parseSvgViewBox(svgEl);
+
+    hostBase.innerHTML = '';
+    hostBase.appendChild(svgEl);
+
+    naturalWidth = vb.width;
+    naturalHeight = vb.height;
+    svgEl.style.width = naturalWidth + 'px';
+    svgEl.style.height = naturalHeight + 'px';
+    layoutDriftPx = 0;
+    collidingGhostCount = 0;
+
+    // Make semantic nodes clickable / focusable when labels match report items
+    const itemById = new Map((report?.items || []).map(i => [i.id, i]));
+    const groups = extractPlantUMLSemanticGroups(svgEl);
+    for (const item of (report?.items || [])) {
+      const needle = (item.targetElementId || item.baseElementId || item.label || '').toLowerCase();
+      if (!needle) continue;
+      for (const g of groups) {
+        if (g.key.toLowerCase().includes(needle) || g.labelKey.toLowerCase().includes(needle)) {
+          g.el.setAttribute('data-diff-id', item.id);
+        }
+      }
+    }
+    attachDiffInteractions(svgEl, itemById);
+  }
+
+  function renderPlantUMLAlignedOverlay(baseSvgText, targetSvgText, report) {
+    const baseSvg = parseSvgElement(baseSvgText);
+    const targetSvg = parseSvgElement(targetSvgText);
+    if (!baseSvg || !targetSvg) throw new Error('Invalid PlantUML SVG.');
+
+    scopeSvgIds(baseSvg, 'cmpb_');
+    scopeSvgIds(targetSvg, 'cmpt_');
+
+    const vbBase = parseSvgViewBox(baseSvg);
+    const vbTarget = parseSvgViewBox(targetSvg);
+    stripOpaqueRootBackground(baseSvg, vbBase);
+    stripOpaqueRootBackground(targetSvg, vbTarget);
+
+    // Mount actual SVG nodes temporarily to measure getBBox cleanly inside hostBase
+    const tempWrap = createSvgNode('svg', { width: Math.max(100, vbTarget.width), height: Math.max(100, vbTarget.height), style: 'position:absolute;opacity:0;pointer-events:none;' });
+    tempWrap.appendChild(baseSvg);
+    tempWrap.appendChild(targetSvg);
+    hostBase.innerHTML = '';
+    hostBase.appendChild(tempWrap);
+
+    const bGroups = extractPlantUMLSemanticGroups(baseSvg);
+    const tGroups = extractPlantUMLSemanticGroups(targetSvg);
+
+    // Match groups by key
+    const tByKey = new Map();
+    for (const tg of tGroups) {
+      if (!tByKey.has(tg.key)) tByKey.set(tg.key, []);
+      tByKey.get(tg.key).push(tg);
+    }
+
+    const matchedPairs = [];
+    const matchedTargetEls = new Set();
+    const matchedBaseEls = new Set();
+    for (const bg of bGroups) {
+      const bucket = tByKey.get(bg.key);
+      if (bucket && bucket.length > 0) {
+        const tg = bucket.shift();
+        matchedBaseEls.add(bg.el);
+        matchedTargetEls.add(tg.el);
+        matchedPairs.push({ bg, tg });
+      }
+    }
+
+    // Compute alignment using SVG viewBox centers + matched group offsets
+    let alignDx = 0;
+    let alignDy = 0;
+    const dxs = [];
+    const dys = [];
+    for (const { bg, tg } of matchedPairs) {
+      if (bg.bbox && tg.bbox) {
+        dxs.push(tg.bbox.x - bg.bbox.x);
+        dys.push(tg.bbox.y - bg.bbox.y);
+      }
+    }
+    if (options.autoAlign) {
+      if (dxs.length > 0) {
+        alignDx = median(dxs);
+        alignDy = median(dys);
+      } else {
+        alignDx = (vbTarget.x + vbTarget.width / 2) - (vbBase.x + vbBase.width / 2);
+        alignDy = (vbTarget.y + vbTarget.height / 2) - (vbBase.y + vbBase.height / 2);
+      }
+    }
+
+    // Measure residual drift
+    let driftSum = 0;
+    let driftCount = 0;
+    for (const { bg, tg } of matchedPairs) {
+      if (bg.bbox && tg.bbox) {
+        const rdx = tg.bbox.x - (bg.bbox.x + alignDx);
+        const rdy = tg.bbox.y - (bg.bbox.y + alignDy);
+        driftSum += Math.hypot(rdx, rdy);
+        driftCount++;
+      }
+    }
+    layoutDriftPx = driftCount > 0 ? Math.round(driftSum / driftCount) : 0;
+
+    // Style groups
+    for (const tg of tGroups) {
+      if (matchedTargetEls.has(tg.el)) {
+        tg.el.classList.add('cmp-unchanged');
+      } else if (options.showAdded) {
+        tg.el.classList.add('cmp-added');
+      }
+    }
+
+    const vbUnion = unionViewBox(vbBase, vbTarget, alignDx, alignDy, 24);
+    const composite = createSvgNode('svg', {
+      viewBox: `${vbUnion.x} ${vbUnion.y} ${vbUnion.width} ${vbUnion.height}`,
+      width: Math.round(vbUnion.width),
+      height: Math.round(vbUnion.height)
+    });
+
+    for (const d of targetSvg.querySelectorAll('defs')) composite.appendChild(d.cloneNode(true));
+    for (const d of baseSvg.querySelectorAll('defs')) composite.appendChild(d.cloneNode(true));
+
+    const targetLayer = createSvgNode('g', { id: 'cmp-puml-target' });
+    for (const child of Array.from(targetSvg.children)) {
+      if (child.nodeName.toLowerCase() === 'defs') continue;
+      targetLayer.appendChild(child);
+    }
+    composite.appendChild(targetLayer);
+
+    if (options.showRemoved) {
+      const ghostLayer = createSvgNode('g', {
+        id: 'cmp-puml-removed',
+        transform: `translate(${alignDx}, ${alignDy})`
+      });
+      const targetBoxes = tGroups.map(tg => tg.bbox).filter(Boolean);
+      collidingGhostCount = 0;
+      for (const bg of bGroups) {
+        if (!matchedBaseEls.has(bg.el)) {
+          const clone = bg.el.cloneNode(true);
+          clone.classList.add('cmp-removed-ghost');
+          if (bg.bbox) {
+            const shifted = {
+              x: bg.bbox.x + alignDx,
+              y: bg.bbox.y + alignDy,
+              width: bg.bbox.width,
+              height: bg.bbox.height
+            };
+            if (targetBoxes.some(tb => rectsOverlap(shifted, tb, 2))) {
+              collidingGhostCount++;
+              clone.classList.add('cmp-removed-ghost-colliding');
+              drawBadgePill(ghostLayer, Math.max(vbBase.x + 12, bg.bbox.x - 10), bg.bbox.y + bg.bbox.height / 2, '−', '#dc2626');
+            }
+          }
+          ghostLayer.appendChild(clone);
+        }
+      }
+      composite.appendChild(ghostLayer);
+    } else {
+      collidingGhostCount = 0;
+    }
+
+    hostBase.innerHTML = '';
+    hostBase.appendChild(composite);
+    naturalWidth = vbUnion.width;
+    naturalHeight = vbUnion.height;
+    composite.style.width = naturalWidth + 'px';
+    composite.style.height = naturalHeight + 'px';
+  }
+
+  function renderAlignedPairLayers(baseSvgText, targetSvgText, report, isSplitMode) {
+    const baseSvg = parseSvgElement(baseSvgText);
+    const targetSvg = parseSvgElement(targetSvgText);
+    if (!baseSvg || !targetSvg) throw new Error('Invalid SVG for comparison lens.');
+
+    scopeSvgIds(baseSvg, 'pairb_');
+    scopeSvgIds(targetSvg, 'pairt_');
+
+    const vbBase = parseSvgViewBox(baseSvg);
+    const vbTarget = parseSvgViewBox(targetSvg);
+
+    let wrapBase;
+    let wrapTarget;
+
+    if (isSplitMode) {
+      const pad = 28;
+      const splitCardWidth = Math.max(100, Math.max(vbBase.width, vbTarget.width) + pad * 2);
+      const basePadX = (splitCardWidth - vbBase.width) / 2;
+      const targetPadX = (splitCardWidth - vbTarget.width) / 2;
+      const baseCardH = Math.max(100, vbBase.height + pad * 2);
+      const targetCardH = Math.max(100, vbTarget.height + pad * 2);
+
+      wrapBase = createSvgNode('svg', {
+        viewBox: `${vbBase.x - basePadX} ${vbBase.y - pad} ${splitCardWidth} ${baseCardH}`,
+        width: Math.round(splitCardWidth),
+        height: Math.round(baseCardH)
+      });
+      for (const d of baseSvg.querySelectorAll('defs')) wrapBase.appendChild(d.cloneNode(true));
+      const gBase = createSvgNode('g');
+      for (const c of Array.from(baseSvg.children)) {
+        if (c.nodeName.toLowerCase() !== 'defs') gBase.appendChild(c);
+      }
+      wrapBase.appendChild(gBase);
+
+      wrapTarget = createSvgNode('svg', {
+        viewBox: `${vbTarget.x - targetPadX} ${vbTarget.y - pad} ${splitCardWidth} ${targetCardH}`,
+        width: Math.round(splitCardWidth),
+        height: Math.round(targetCardH)
+      });
+      for (const d of targetSvg.querySelectorAll('defs')) wrapTarget.appendChild(d.cloneNode(true));
+      const gTarget = createSvgNode('g');
+      for (const c of Array.from(targetSvg.children)) {
+        if (c.nodeName.toLowerCase() !== 'defs') gTarget.appendChild(c);
+      }
+      wrapTarget.appendChild(gTarget);
+
+      // Apply semantic diff classes on both Base and Target in split view!
+      const { itemByBaseId, itemByTargetId, unchangedBase, unchangedTarget } = buildLookupMaps(report);
+      if (report?.format === 'bpmn') {
+        for (const el of wrapBase.querySelectorAll('.djs-element[data-element-id]')) {
+          const rawId = el.getAttribute('data-element-id') || '';
+          const lid = rawId.endsWith('_label') ? rawId.slice(0, -6) : rawId;
+          const item = itemByBaseId.get(lid);
+          if (item) {
+            if (item.kind === 'removed' && options.showRemoved) el.classList.add('cmp-removed-ghost');
+            else if (item.kind === 'modified' && options.showModified) el.classList.add('cmp-modified');
+            else if (item.kind === 'moved' && options.showMoved) el.classList.add('cmp-moved');
+            else el.classList.add('cmp-unchanged');
+            el.setAttribute('data-diff-id', item.id);
+          } else if (unchangedBase.has(lid)) {
+            el.classList.add('cmp-unchanged');
+          }
+        }
+        for (const el of wrapTarget.querySelectorAll('.djs-element[data-element-id]')) {
+          const rawId = el.getAttribute('data-element-id') || '';
+          const lid = rawId.endsWith('_label') ? rawId.slice(0, -6) : rawId;
+          const item = itemByTargetId.get(lid);
+          if (item) {
+            if (item.kind === 'added' && options.showAdded) el.classList.add('cmp-added');
+            else if (item.kind === 'modified' && options.showModified) el.classList.add('cmp-modified');
+            else if (item.kind === 'moved' && options.showMoved) el.classList.add('cmp-moved');
+            else el.classList.add('cmp-unchanged');
+            el.setAttribute('data-diff-id', item.id);
+          } else if (unchangedTarget.has(lid)) {
+            el.classList.add('cmp-unchanged');
+          }
+        }
+      } else {
+        const bGroups = extractPlantUMLSemanticGroups(wrapBase);
+        const tGroups = extractPlantUMLSemanticGroups(wrapTarget);
+        const tByKey = new Map();
+        for (const tg of tGroups) {
+          if (!tByKey.has(tg.key)) tByKey.set(tg.key, []);
+          tByKey.get(tg.key).push(tg);
+        }
+        const matchedBase = new Set();
+        const matchedTarget = new Set();
+        for (const bg of bGroups) {
+          const bucket = tByKey.get(bg.key);
+          if (bucket && bucket.length > 0) {
+            const tg = bucket.shift();
+            matchedBase.add(bg.el);
+            matchedTarget.add(tg.el);
+          }
+        }
+        for (const bg of bGroups) {
+          if (matchedBase.has(bg.el)) bg.el.classList.add('cmp-unchanged');
+          else if (options.showRemoved) bg.el.classList.add('cmp-removed-ghost');
+        }
+        for (const tg of tGroups) {
+          if (matchedTarget.has(tg.el)) tg.el.classList.add('cmp-unchanged');
+          else if (options.showAdded) tg.el.classList.add('cmp-added');
+        }
+      }
+      hostSplitBase.innerHTML = '';
+      hostSplitTarget.innerHTML = '';
+      hostSplitBase.appendChild(wrapBase);
+      hostSplitTarget.appendChild(wrapTarget);
+      const itemById = new Map((report?.items || []).map(i => [i.id, i]));
+      attachDiffInteractions(wrapBase, itemById);
+      attachDiffInteractions(wrapTarget, itemById);
+
+      wrapBase.style.width = splitCardWidth + 'px';
+      wrapBase.style.height = baseCardH + 'px';
+      wrapTarget.style.width = splitCardWidth + 'px';
+      wrapTarget.style.height = targetCardH + 'px';
+
+      naturalWidth = splitCardWidth;
+      naturalHeight = Math.max(baseCardH, targetCardH);
+    } else {
+      const { dx, dy } = getEffectiveAlignment(report);
+      const effectiveDx = report?.format === 'bpmn'
+        ? dx
+        : (options.autoAlign ? ((vbTarget.x + vbTarget.width / 2) - (vbBase.x + vbBase.width / 2)) : 0);
+      const effectiveDy = report?.format === 'bpmn'
+        ? dy
+        : (options.autoAlign ? (vbTarget.y - vbBase.y) : 0);
+
+      const vbUnion = unionViewBox(vbBase, vbTarget, effectiveDx, effectiveDy, 28);
+
+      wrapBase = createSvgNode('svg', {
+        viewBox: `${vbUnion.x} ${vbUnion.y} ${vbUnion.width} ${vbUnion.height}`,
+        width: Math.round(vbUnion.width),
+        height: Math.round(vbUnion.height)
+      });
+      for (const d of baseSvg.querySelectorAll('defs')) wrapBase.appendChild(d.cloneNode(true));
+      const gBase = createSvgNode('g', { transform: `translate(${effectiveDx}, ${effectiveDy})` });
+      for (const c of Array.from(baseSvg.children)) {
+        if (c.nodeName.toLowerCase() !== 'defs') gBase.appendChild(c);
+      }
+      wrapBase.appendChild(gBase);
+
+      wrapTarget = createSvgNode('svg', {
+        viewBox: `${vbUnion.x} ${vbUnion.y} ${vbUnion.width} ${vbUnion.height}`,
+        width: Math.round(vbUnion.width),
+        height: Math.round(vbUnion.height)
+      });
+      for (const d of targetSvg.querySelectorAll('defs')) wrapTarget.appendChild(d.cloneNode(true));
+      const gTarget = createSvgNode('g');
+      for (const c of Array.from(targetSvg.children)) {
+        if (c.nodeName.toLowerCase() !== 'defs') gTarget.appendChild(c);
+      }
+      wrapTarget.appendChild(gTarget);
+
+      if (options.lens === 'onion') {
+        if (report?.format !== 'bpmn') {
+          stripOpaqueRootBackground(wrapTarget, vbUnion);
+        }
+        hostTarget.style.background = 'transparent';
+        hostTarget.style.boxShadow = 'none';
+      } else {
+        hostTarget.style.background = '';
+        hostTarget.style.boxShadow = '';
+      }
+      hostBase.innerHTML = '';
+      hostTarget.innerHTML = '';
+      hostBase.appendChild(wrapBase);
+      hostTarget.appendChild(wrapTarget);
+
+      naturalWidth = vbUnion.width;
+      naturalHeight = vbUnion.height;
+      wrapBase.style.width = naturalWidth + 'px';
+      wrapBase.style.height = naturalHeight + 'px';
+      wrapTarget.style.width = naturalWidth + 'px';
+      wrapTarget.style.height = naturalHeight + 'px';
+    }
+  }
+
+  function updateVisualChrome() {
+    document.documentElement.style.setProperty('--ctx-opacity', String(options.contextOpacity));
+
+    const lens = options.lens;
+    const isSplit = lens === 'split';
+    const isSwipe = lens === 'swipe';
+    const isOnion = lens === 'onion';
+
+    splitContainer.classList.toggle('active', isSplit);
+    layerBase.style.display = isSplit ? 'none' : 'block';
+    layerTarget.style.display = (isOnion || isSwipe) ? 'block' : 'none';
+
+    swipeDivider.classList.toggle('active', isSwipe);
+    swipePillBase.classList.toggle('active', isSwipe);
+    swipePillTarget.classList.toggle('active', isSwipe);
+
+    if (isSwipe) {
+      const pct = Math.max(2, Math.min(98, swipeRatio * 100));
+      layerTarget.style.opacity = '1';
+      layerTarget.style.clipPath = `inset(0 0 0 ${pct}%)`;
+      swipeDivider.style.left = pct + '%';
+    } else if (isOnion) {
+      layerTarget.style.clipPath = '';
+      layerTarget.style.opacity = isBlinkingBase ? '0' : String(options.onionOpacity);
+    } else {
+      layerTarget.style.clipPath = '';
+      layerTarget.style.opacity = '1';
+    }
+
+    blinkBanner.classList.toggle('active', isOnion && isBlinkingBase);
+
+    const showDrift = lens === 'diff'
+      && payload
+      && payload.format === 'plantUML'
+      && payload.strategy === 'plantUmlSvgOverlay'
+      && (layoutDriftPx > 20 || collidingGhostCount > 0);
+    driftBanner.classList.toggle('active', Boolean(showDrift));
+    if (showDrift) {
+      driftText.textContent = collidingGhostCount > 0
+        ? `Reflow overlap (${collidingGhostCount} shifted element${collidingGhostCount === 1 ? '' : 's'}) — Side-by-Side recommended`
+        : `Layout reflow detected (~${layoutDriftPx}px drift)`;
+    }
+  }
+
+  async function renderScene(preserveCamera) {
+    if (!payload) return;
+    ready = false;
+    emptyState.style.display = 'none';
+
+    try {
+      let baseSvgText = payload.baseSVG || '';
+      let targetSvgText = payload.targetSVG || '';
+
+      if (payload.format === 'bpmn') {
+        const res = await ensureBpmnSVGs(payload.baseXML || '', payload.targetXML || '');
+        baseSvgText = res.baseSVG;
+        targetSvgText = res.targetSVG;
+      }
+
+      if (payload.baseLabel) splitLabelBase.textContent = `BASE: ${payload.baseLabel}`;
+      if (payload.targetLabel) splitLabelTarget.textContent = `TARGET: ${payload.targetLabel}`;
+
+      const lens = options.lens;
+      if (lens === 'diff') {
+        if (payload.format === 'bpmn') {
+          renderBPMNSemanticComposite(baseSvgText, targetSvgText, payload.diffReport);
+        } else if (payload.strategy === 'plantUmlUnifiedGraph' && payload.mergedSVG) {
+          renderPlantUMLUnifiedDiff(payload.mergedSVG, payload.diffReport);
+        } else {
+          renderPlantUMLAlignedOverlay(baseSvgText, targetSvgText, payload.diffReport);
+        }
+      } else if (lens === 'split') {
+        renderAlignedPairLayers(baseSvgText, targetSvgText, payload.diffReport, true);
+      } else {
+        renderAlignedPairLayers(baseSvgText, targetSvgText, payload.diffReport, false);
+      }
+
+      updateVisualChrome();
+      if (!preserveCamera || !hasInitialFit || !userModifiedView) {
+        fitAndCenter(true);
+      } else {
+        applyTransform();
+      }
+      ready = true;
+      postToHost('compareReady', {
+        strategy: payload.strategy,
+        layoutDriftPx,
+        naturalWidth: Math.round(naturalWidth),
+        naturalHeight: Math.round(naturalHeight)
+      });
+    } catch (err) {
+      ready = false;
+      emptyState.style.display = 'block';
+      emptyState.textContent = (err && err.message) ? err.message : 'Failed to render comparison.';
+      postToHost('compareError', emptyState.textContent);
+    }
+  }
+
+  // Public JS APIs called by macOS & Windows native hosts
+  window.setComparePayload = function(b64Json, preserveView) {
+    try {
+      const bin = atob(b64Json);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const jsonStr = new TextDecoder('utf-8').decode(bytes);
+      payload = JSON.parse(jsonStr);
+      renderQueue = renderQueue.then(() => renderScene(Boolean(preserveView)));
+      return renderQueue;
+    } catch (err) {
+      postToHost('compareError', (err && err.message) ? err.message : 'Invalid compare payload.');
+    }
+  };
+
+  window.setCompareOptions = function(nextOpts) {
+    const prevLens = options.lens;
+    const prevAutoAlign = options.autoAlign;
+    const prevFilters = `${options.showAdded}|${options.showRemoved}|${options.showModified}|${options.showMoved}`;
+    Object.assign(options, nextOpts || {});
+    const nextFilters = `${options.showAdded}|${options.showRemoved}|${options.showModified}|${options.showMoved}`;
+
+    const needsSceneRebuild = payload && (
+      prevLens !== options.lens ||
+      prevAutoAlign !== options.autoAlign ||
+      prevFilters !== nextFilters
+    );
+
+    if (needsSceneRebuild) {
+      const lensChangedToOrFromSplit = (prevLens === 'split') !== (options.lens === 'split');
+      renderQueue = renderQueue.then(() => renderScene(!lensChangedToOrFromSplit));
+    } else {
+      updateVisualChrome();
+      highlightSelectedInDOM();
+    }
+  };
+
+  window.setBlinkBase = function(active) {
+    isBlinkingBase = Boolean(active);
+    updateVisualChrome();
+  };
+
+  window.focusDiffItem = function(itemId) {
+    options.selectedItemId = itemId;
+    highlightSelectedInDOM();
+
+    const activeRoot = options.lens === 'split' ? hostSplitTarget : hostBase;
+    const svg = activeRoot.querySelector('svg');
+    if (!svg) return;
+
+    // Remove previous spotlight rings
+    for (const r of document.querySelectorAll('.cmp-spotlight-ring')) r.remove();
+
+    let targetEl = activeRoot.querySelector(`[data-diff-id="${CSS.escape(itemId)}"]`);
+    if (!targetEl && options.lens === 'split') {
+      targetEl = hostSplitBase.querySelector(`[data-diff-id="${CSS.escape(itemId)}"]`);
+    }
+    if (!targetEl || typeof targetEl.getBBox !== 'function') return;
+
+    let box;
+    try { box = targetEl.getBBox(); } catch (_) { return; }
+    if (!box || box.width <= 0 || box.height <= 0) return;
+
+    const ownerSvg = targetEl.ownerSVGElement || svg;
+    const vb = parseSvgViewBox(ownerSvg);
+    const svgW = parseFloat(ownerSvg.style.width) || naturalWidth;
+    const svgH = parseFloat(ownerSvg.style.height) || naturalHeight;
+    const vw = options.lens === 'split' ? (splitLeft.clientWidth || viewport.clientWidth / 2) : viewport.clientWidth;
+    const vh = viewport.clientHeight;
+
+    // Center smoothly on the element's coordinates in svg space
+    const relX = ((box.x + box.width / 2) - vb.x) / vb.width * svgW;
+    const relY = ((box.y + box.height / 2) - vb.y) / vb.height * svgH;
+    panX = Math.round(vw / 2 - relX * scale);
+    panY = Math.round(vh / 2 - relY * scale);
+    userModifiedView = true;
+    applyTransform();
+
+    const ring = createSvgNode('rect', {
+      class: 'cmp-spotlight-ring',
+      x: box.x - 8,
+      y: box.y - 8,
+      width: box.width + 16,
+      height: box.height + 16
+    });
+    (targetEl.parentNode || ownerSvg).appendChild(ring);
+    setTimeout(() => { try { ring.remove(); } catch (_) {} }, 2000);
+  };
+
+  window.setZoom = function(percent) {
+    const nextScale = Math.max(0.15, Math.min(5.0, percent / 100.0));
+    if (Math.abs(nextScale - scale) < 0.001) return;
+    const vw = (options.lens === 'split' ? splitLeft.clientWidth : viewport.clientWidth) || 600;
+    const vh = viewport.clientHeight || 600;
+    const cx = vw / 2;
+    const cy = vh / 2;
+    const ratio = nextScale / scale;
+    panX = cx - (cx - panX) * ratio;
+    panY = cy - (cy - panY) * ratio;
+    scale = nextScale;
+    userModifiedView = true;
+    applyTransform();
+  };
+
+  window.setBackdrop = function(mode) {
+    document.body.className = 'backdrop-' + mode;
+  };
+
+  window.zoomToFit = function() {
+    userModifiedView = false;
+    fitAndCenter(true);
+  };
+
+  window.inspectCompareState = function() {
+    const activeHost = options.lens === 'split' ? hostSplitTarget : hostBase;
+    const svg = activeHost.querySelector('svg');
+    const diffNodes = document.querySelectorAll('[data-diff-id]').length;
+    return JSON.stringify({
+      ready,
+      format: payload ? payload.format : null,
+      strategy: payload ? payload.strategy : null,
+      lens: options.lens,
+      hasSvg: Boolean(svg),
+      diffNodeCount: diffNodes,
+      layoutDriftPx,
+      zoom: Math.round(scale * 100),
+      isBlinkingBase
+    });
+  };
+
+  // Drift Split button
+  driftSplitBtn.addEventListener('click', () => {
+    postToHost('compareLensRequested', 'split');
+  });
+
+  // Swipe Divider Drag
+  let draggingSwipe = false;
+  swipeDivider.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    draggingSwipe = true;
+    swipeDivider.setPointerCapture(e.pointerId);
+  });
+  swipeDivider.addEventListener('pointermove', (e) => {
+    if (!draggingSwipe) return;
+    const rect = viewport.getBoundingClientRect();
+    swipeRatio = Math.max(0.03, Math.min(0.97, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    updateVisualChrome();
+  });
+  function stopSwipe(e) {
+    if (!draggingSwipe) return;
+    draggingSwipe = false;
+    try { swipeDivider.releasePointerCapture(e.pointerId); } catch (_) {}
+  }
+  swipeDivider.addEventListener('pointerup', stopSwipe);
+  swipeDivider.addEventListener('pointercancel', stopSwipe);
+
+  // Pan & Zoom Physics
+  let isPanning = false;
+  let lastX = 0;
+  let lastY = 0;
+  viewport.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.ctrlKey) return;
+    if (e.target && e.target.closest && e.target.closest('#swipe-divider, #drift-banner')) return;
+    isPanning = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    viewport.classList.add('panning');
+    viewport.setPointerCapture(e.pointerId);
+  });
+  viewport.addEventListener('pointermove', (e) => {
+    if (!isPanning) return;
+    panX += e.clientX - lastX;
+    panY += e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    userModifiedView = true;
+    applyTransform();
+  });
+  function stopPan(e) {
+    if (!isPanning) return;
+    isPanning = false;
+    viewport.classList.remove('panning');
+    try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
+  }
+  viewport.addEventListener('pointerup', stopPan);
+  viewport.addEventListener('pointercancel', stopPan);
+
+  viewport.addEventListener('dblclick', () => {
+    userModifiedView = false;
+    fitAndCenter(true);
+  });
+
+  viewport.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      const rect = viewport.getBoundingClientRect();
+      let cx = e.clientX - rect.left;
+      if (options.lens === 'split' && cx > rect.width / 2) cx -= rect.width / 2;
+      const cy = e.clientY - rect.top;
+      const factor = Math.exp(-e.deltaY * 0.008);
+      const nextScale = Math.max(0.15, Math.min(5.0, scale * factor));
+      const ratio = nextScale / scale;
+      panX = cx - (cx - panX) * ratio;
+      panY = cy - (cy - panY) * ratio;
+      scale = nextScale;
+      userModifiedView = true;
+      applyTransform();
+      notifyZoom();
+    } else {
+      panX -= e.deltaX;
+      panY -= e.deltaY;
+      userModifiedView = true;
+      applyTransform();
+    }
+  }, { passive: false });
+
+  // Hold Spacebar in Onion mode to blink Base
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space' && options.lens === 'onion' && !e.repeat) {
+      e.preventDefault();
+      isBlinkingBase = true;
+      updateVisualChrome();
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space' && isBlinkingBase) {
+      e.preventDefault();
+      isBlinkingBase = false;
+      updateVisualChrome();
+    }
+  });
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => {
+      if (naturalWidth > 0 && (!hasInitialFit || !userModifiedView)) {
+        fitAndCenter(true);
+      }
+    });
+    ro.observe(viewport);
+  }
+})();
+</script>
+</body>
+</html>

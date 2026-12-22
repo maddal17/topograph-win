@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Topograph Whiteboard</title>
+<link rel="stylesheet" href="whiteboard.css">
+</head>
+<body class="backdrop-grid">
+  <div id="wb-root">
+    <!-- Left Stencil / Item Palette -->
+    <aside id="wb-palette" aria-label="Whiteboard Items">
+      <div class="wb-palette-header">
+        <span class="wb-palette-title">Items</span>
+        <button id="wb-palette-collapse" class="wb-icon-mini" title="Hide Items Palette ([)">«</button>
+      </div>
+      <div class="wb-palette-search-wrap">
+        <input id="wb-palette-search" type="search" placeholder="Search items…" autocomplete="off" />
+      </div>
+      <div id="wb-palette-sections" class="wb-palette-scroll"></div>
+    </aside>
+
+    <!-- Main Canvas Stage -->
+    <main id="wb-stage">
+      <!-- Top Floating Tool Bar -->
+      <div id="wb-toolbar" role="toolbar" aria-label="Whiteboard Tools">
+        <button id="wb-palette-expand" class="wb-tool-btn wb-hidden" title="Show Items Palette ([)">
+          <span class="wb-tool-glyph">☰</span>
+        </button>
+
+        <div class="wb-tool-group" id="wb-tool-group">
+          <button class="wb-tool-btn active" data-tool="select" title="Select & Move (V)">
+            <svg viewBox="0 0 20 20"><path d="M4 3l12 6-5.2 1.8L9 16z" fill="currentColor"/></svg>
+            <span class="wb-kbd">V</span>
+          </button>
+          <button class="wb-tool-btn" data-tool="pan" title="Hand / Pan Canvas (H)">
+            <svg viewBox="0 0 20 20"><path d="M6.5 10V4.5a1 1 0 112 0V9m0-4.5a1 1 0 112 0V9m0-3.5a1 1 0 112 0V10m0-2.5a1 1 0 112 0v4.8c0 3-2.1 5.2-5 5.2-2.2 0-3.8-1-5-3l-1.5-2.6a1 1 0 111.7-1l1.3 1.8V10z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="wb-kbd">H</span>
+          </button>
+          <button class="wb-tool-btn" data-tool="connect" title="Connector / Arrow (C)">
+            <svg viewBox="0 0 20 20"><path d="M4 15L15 4M10 4h5v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="wb-kbd">C</span>
+          </button>
+          <button class="wb-tool-btn" data-tool="pen" title="Freehand Pen (P)">
+            <svg viewBox="0 0 20 20"><path d="M3.5 16.5l3.2-.7 8.4-8.4a1.8 1.8 0 00-2.5-2.5L4.2 13.3l-.7 3.2z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            <span class="wb-kbd">P</span>
+          </button>
+          <button class="wb-tool-btn" data-tool="text" title="Text Label (T)">
+            <svg viewBox="0 0 20 20"><path d="M4 5h12M10 5v11M7.5 16h5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <span class="wb-kbd">T</span>
+          </button>
+          <button class="wb-tool-btn" data-tool="sticky" title="Sticky Note (S)">
+            <svg viewBox="0 0 20 20"><path d="M4 4h12v8l-4 4H4V4zm8 12v-4h4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            <span class="wb-kbd">S</span>
+          </button>
+          <button class="wb-tool-btn" data-tool="laser" title="Laser Pointer for Demos (L)">
+            <svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="3" fill="#ef4444"/><circle cx="10" cy="10" r="6.5" fill="none" stroke="#ef4444" stroke-width="1.4" stroke-dasharray="2 2"/></svg>
+            <span class="wb-kbd">L</span>
+          </button>
+        </div>
+
+        <div class="wb-sep"></div>
+
+        <div class="wb-tool-group">
+          <button id="wb-undo" class="wb-tool-btn" title="Undo (Cmd/Ctrl+Z)">↺</button>
+          <button id="wb-redo" class="wb-tool-btn" title="Redo (Cmd/Ctrl+Shift+Z)">↻</button>
+          <button id="wb-duplicate" class="wb-tool-btn" title="Duplicate Selection (Cmd/Ctrl+D)">⧉</button>
+          <button id="wb-delete" class="wb-tool-btn" title="Delete Selection (Del)">⌫</button>
+        </div>
+
+        <div class="wb-sep"></div>
+
+        <div class="wb-tool-group">
+          <button id="wb-front" class="wb-tool-btn" title="Bring Forward">⤒</button>
+          <button id="wb-back" class="wb-tool-btn" title="Send Backward">⤓</button>
+          <button id="wb-snap" class="wb-tool-btn active" title="Toggle Snap to Grid (20px)">⌗</button>
+        </div>
+      </div>
+
+      <!-- Contextual Selection Style Bar -->
+      <div id="wb-stylebar" class="wb-hidden" role="toolbar" aria-label="Selection Style">
+        <div id="wb-fill-controls" class="wb-style-group">
+          <span class="wb-style-label">Fill</span>
+          <div id="wb-fill-swatches" class="wb-swatches"></div>
+        </div>
+        <div class="wb-sep"></div>
+        <div class="wb-style-group">
+          <span class="wb-style-label">Stroke</span>
+          <div id="wb-stroke-swatches" class="wb-swatches"></div>
+          <select id="wb-stroke-width" class="wb-mini-select" title="Stroke Width">
+            <option value="1">1px</option>
+            <option value="2">2px</option>
+            <option value="3">3px</option>
+            <option value="4">4px</option>
+          </select>
+          <button id="wb-dashed-btn" class="wb-mini-toggle" title="Toggle Dashed Line">---</button>
+        </div>
+        <div id="wb-edge-controls" class="wb-style-group wb-hidden">
+          <div class="wb-sep"></div>
+          <span class="wb-style-label">Route</span>
+          <select id="wb-edge-route" class="wb-mini-select" title="Connector Routing">
+            <option value="orthogonal">Elbow</option>
+            <option value="straight">Straight</option>
+            <option value="curved">Curved</option>
+          </select>
+          <select id="wb-edge-arrows" class="wb-mini-select" title="Arrowheads">
+            <option value="classic-none">→</option>
+            <option value="classic-classic">↔</option>
+            <option value="none-none">—</option>
+          </select>
+        </div>
+        <div class="wb-sep"></div>
+        <div class="wb-style-group">
+          <span class="wb-style-label">Text</span>
+          <select id="wb-font-size" class="wb-mini-select" title="Font Size">
+            <option value="11">11</option>
+            <option value="13">13</option>
+            <option value="15">15</option>
+            <option value="18">18</option>
+            <option value="22">22</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- SVG Canvas & Laser Layer -->
+      <svg id="wb-svg" xmlns="http://www.w3.org/2000/svg">
+        <defs id="wb-defs">
+          <marker id="wb-arrow-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9.5 5 L 0 8.5 z" fill="context-stroke" />
+          </marker>
+          <marker id="wb-arrow-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 9.5 1.5 L 0 5 L 9.5 8.5 z" fill="context-stroke" />
+          </marker>
+        </defs>
+        <g id="wb-viewport">
+          <g id="wb-layer-items"></g>
+          <g id="wb-layer-overlay"></g>
+          <g id="wb-layer-laser"></g>
+        </g>
+      </svg>
+
+      <!-- Inline Text Editor Overlay -->
+      <textarea id="wb-inline-editor" class="wb-hidden" spellcheck="false"></textarea>
+
+      <!-- Subtle Hint -->
+      <div id="wb-hint">Drag items from left • Double-click canvas to add node • Space+drag to pan • Scroll/Cmd+wheel to zoom</div>
+    </main>
+  </div>
+
+  <script src="whiteboard.js"></script>
+</body>
+</html>

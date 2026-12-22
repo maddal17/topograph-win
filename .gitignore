@@ -1,0 +1,9 @@
+.DS_Store
+*.swp
+*.user
+*.suo
+.vs/
+dist/
+**/bin/
+**/obj/
+TestResults/

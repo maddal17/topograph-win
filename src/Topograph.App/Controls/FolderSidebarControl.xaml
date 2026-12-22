@@ -1,0 +1,284 @@
+<UserControl x:Class="Topograph.App.Controls.FolderSidebarControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:Topograph.App.Controls"
+             Background="{DynamicResource SidebarBgBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="1" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Explorer Action Bar -->
+        <DockPanel Grid.Row="0" Margin="8,7" LastChildFill="False">
+            <Button x:Name="NewMenuButton"
+                    Style="{StaticResource AccentButtonStyle}"
+                    Click="OnNewMenuButtonClick"
+                    ToolTip="Create new diagram from template">
+                <TextBlock Text="+ New ▾" FontFamily="Cascadia Mono, Consolas" FontSize="11.5" />
+            </Button>
+            <Button Margin="6,0,0,0"
+                    Style="{StaticResource BlueprintButtonStyle}"
+                    Click="OnOpenFolderClick"
+                    ToolTip="Open project folder (Ctrl+Shift+O)">
+                <TextBlock Text="Folder…" FontSize="11.5" />
+            </Button>
+            <Button x:Name="SaveButton"
+                    DockPanel.Dock="Right"
+                    Style="{StaticResource BlueprintButtonStyle}"
+                    Click="OnSaveClick"
+                    ToolTip="Save active or all unsaved files (Ctrl+S)">
+                <TextBlock x:Name="SaveButtonLabel" Text="Save" FontSize="11.5" />
+            </Button>
+        </DockPanel>
+
+        <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
+
+        <!-- Workspace Content or Empty State -->
+        <Grid Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Collapsible Open Editors Section -->
+            <StackPanel x:Name="OpenEditorsSection" Grid.Row="0" Visibility="Collapsed">
+                <DockPanel Margin="8,5">
+                    <Button x:Name="CloseAllEditorsButton"
+                            DockPanel.Dock="Right"
+                            Style="{StaticResource FlatIconButtonStyle}"
+                            Padding="4,1"
+                            Click="OnCloseAllEditorsClick"
+                            ToolTip="Close All Open Editors">
+                        <TextBlock Text="✕ All" FontFamily="Cascadia Mono, Consolas" FontSize="9.5" />
+                    </Button>
+                    <Border DockPanel.Dock="Right"
+                            Background="{DynamicResource ControlBgBrush}"
+                            CornerRadius="8"
+                            Padding="5,0"
+                            Margin="0,0,4,0"
+                            VerticalAlignment="Center">
+                        <TextBlock x:Name="OpenEditorsCountText" Text="0" FontFamily="Cascadia Mono, Consolas" FontWeight="Bold" FontSize="9.5" Foreground="{DynamicResource SecondaryTextBrush}" />
+                    </Border>
+                    <Button Style="{StaticResource FlatIconButtonStyle}"
+                            Padding="2,1"
+                            HorizontalAlignment="Left"
+                            Click="OnToggleOpenEditorsClick">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="OpenEditorsChevron" Text="▾ " FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}" />
+                            <TextBlock Text="OPEN EDITORS" FontFamily="Cascadia Mono, Consolas" FontWeight="Bold" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}" />
+                        </StackPanel>
+                    </Button>
+                </DockPanel>
+                <StackPanel x:Name="OpenEditorsHostPanel" Margin="4,0,4,4" MaxHeight="180" />
+                <Border Height="1" Background="{DynamicResource HairlineBrush}" />
+            </StackPanel>
+
+            <Grid x:Name="WorkspacePanel" Grid.Row="1" Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="1" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Files | Git Tab Strip -->
+                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="8,5">
+                    <Button x:Name="FilesTabBtn"
+                            Style="{StaticResource FlatIconButtonStyle}"
+                            Padding="8,3"
+                            FontSize="11"
+                            Content="Files"
+                            Click="OnFilesTabClick" />
+                    <Button x:Name="GitTabBtn"
+                            Style="{StaticResource FlatIconButtonStyle}"
+                            Padding="8,3"
+                            Margin="4,0,0,0"
+                            Click="OnGitTabClick"
+                            ToolTip="Show Git changes &amp; commit history (Ctrl+Shift+G)">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock x:Name="GitTabText" Text="Git" FontSize="11" />
+                            <Border x:Name="GitTabBadge"
+                                    Visibility="Collapsed"
+                                    Background="{DynamicResource ControlBgBrush}"
+                                    CornerRadius="7"
+                                    Padding="5,0"
+                                    Margin="5,0,0,0"
+                                    VerticalAlignment="Center">
+                                <TextBlock x:Name="GitTabBadgeText"
+                                           FontFamily="Cascadia Mono, Consolas"
+                                           FontSize="9.5"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource AccentAmberBrush}" />
+                            </Border>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+
+                <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
+
+                <Grid Grid.Row="2">
+                    <Grid x:Name="FilesTabContentGrid">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="1" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="1" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="1" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Workspace Folder Header -->
+                        <DockPanel Grid.Row="0" Margin="8,6">
+                            <Button x:Name="WorkspaceMenuButton"
+                                    DockPanel.Dock="Right"
+                                    Style="{StaticResource FlatIconButtonStyle}"
+                                    Click="OnWorkspaceMenuClick"
+                                    ToolTip="Folder Options">
+                                <TextBlock Text="⋯" FontSize="13" FontWeight="Bold" />
+                            </Button>
+                            <Button x:Name="ExplorerViewModeButton"
+                                    DockPanel.Dock="Right"
+                                    Margin="0,0,2,0"
+                                    Style="{StaticResource FlatIconButtonStyle}"
+                                    Click="OnToggleExplorerViewModeClick"
+                                    ToolTip="Toggle Compact / Extended File View">
+                                <TextBlock x:Name="ExplorerViewModeIcon" Text="☰" FontSize="11.5" />
+                            </Button>
+                            <TextBlock x:Name="WorkspaceNameText"
+                                       VerticalAlignment="Center"
+                                       FontFamily="Segoe UI, Sans-Serif"
+                                       FontWeight="SemiBold"
+                                       FontSize="12"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource PrimaryTextBrush}" />
+                        </DockPanel>
+
+                        <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
+
+                        <!-- Search & Filter Bar -->
+                        <DockPanel Grid.Row="2" Margin="8,6">
+                            <Button x:Name="FilterTypeButton"
+                                    DockPanel.Dock="Right"
+                                    Margin="6,0,0,0"
+                                    Padding="7,3"
+                                    Style="{StaticResource BlueprintButtonStyle}"
+                                    Click="OnFilterTypeButtonClick"
+                                    ToolTip="Filter Explorer by File Type">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="⧩" FontSize="10.5" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="FilterTypeLabel"
+                                               Text=""
+                                               Margin="4,0,0,0"
+                                               FontFamily="Cascadia Mono, Consolas"
+                                               FontSize="10"
+                                               FontWeight="Bold"
+                                               Visibility="Collapsed"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <TextBox x:Name="SearchBox"
+                                     Style="{StaticResource BlueprintTextBoxStyle}"
+                                     FontSize="11.5"
+                                     TextChanged="OnSearchTextChanged"
+                                     ToolTip="Filter workspace files by name" />
+                        </DockPanel>
+
+                        <Border Grid.Row="3" Background="{DynamicResource HairlineBrush}" />
+
+                        <!-- Tree ListBox + Empty Filtered State -->
+                        <Grid Grid.Row="4">
+                            <ListBox x:Name="TreeListBox"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     VirtualizingPanel.IsVirtualizing="True"
+                                     MouseDoubleClick="OnTreeDoubleClick"
+                                     SelectionChanged="OnTreeSelectionChanged">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <Border x:Name="RowBorder" Background="{TemplateBinding Background}" Padding="4,2">
+                                                        <ContentPresenter />
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource ControlBgBrush}" />
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource AccentTintBrush}" />
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                            </ListBox>
+
+                            <StackPanel x:Name="FilteredEmptyPanel"
+                                        Visibility="Collapsed"
+                                        VerticalAlignment="Center"
+                                        HorizontalAlignment="Center"
+                                        Margin="16">
+                                <TextBlock x:Name="FilteredEmptyTitle"
+                                           Text="No matching files"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           HorizontalAlignment="Center"
+                                           Foreground="{DynamicResource SecondaryTextBrush}" />
+                                <Button x:Name="ResetFiltersButton"
+                                        Margin="0,8,0,0"
+                                        Style="{StaticResource BlueprintButtonStyle}"
+                                        Content="Reset Filters"
+                                        Click="OnResetFiltersClick" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Border Grid.Row="5" Background="{DynamicResource HairlineBrush}" />
+
+                        <!-- Footer Stats -->
+                        <DockPanel Grid.Row="6" Margin="10,5">
+                            <TextBlock x:Name="FooterStatsText"
+                                       FontFamily="Cascadia Mono, Consolas"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource SecondaryTextBrush}" />
+                        </DockPanel>
+                    </Grid>
+
+                    <local:GitSidebarControl x:Name="GitSidebar" Visibility="Collapsed" />
+                </Grid>
+            </Grid>
+
+            <!-- Empty Workspace State -->
+            <StackPanel x:Name="EmptyStatePanel"
+                        Grid.Row="1"
+                        VerticalAlignment="Center"
+                        HorizontalAlignment="Center"
+                        Margin="20">
+                <TextBlock Text="NO WORKSPACE OPEN"
+                           FontFamily="Cascadia Mono, Consolas"
+                           FontWeight="Bold"
+                           FontSize="11.5"
+                           HorizontalAlignment="Center"
+                           Foreground="{DynamicResource SecondaryTextBrush}" />
+                <TextBlock Text="Open a folder to browse .puml, .bpmn, .drawio, .md, and swagger files, drag-and-drop files, or use Quick Open (Ctrl+P)."
+                           TextWrapping="Wrap"
+                           TextAlignment="Center"
+                           FontSize="11.5"
+                           Margin="0,8,0,14"
+                           Foreground="{DynamicResource TertiaryTextBrush}" />
+                <Button Style="{StaticResource AccentButtonStyle}"
+                        Click="OnOpenFolderClick"
+                        HorizontalAlignment="Center"
+                        Content="Open Folder…" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</UserControl>

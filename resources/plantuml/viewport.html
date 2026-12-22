@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body, #viewport {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    user-select: none;
+    position: relative;
+  }
+  body.backdrop-light {
+    background-color: #f4f6f9;
+  }
+  body.backdrop-grid {
+    background-color: #f8fafc;
+    background-image:
+      linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+  body.backdrop-dark {
+    background-color: #161922;
+  }
+  #viewport {
+    cursor: grab;
+    touch-action: none;
+  }
+  #viewport.panning {
+    cursor: grabbing;
+  }
+  #canvas {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+  #svg-host {
+    border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+    line-height: 0;
+    background: transparent;
+  }
+  #svg-host svg {
+    display: block;
+    border-radius: 8px;
+  }
+  #svg-host a, #svg-host a * {
+    cursor: pointer;
+  }
+  #viewport.panning #svg-host a, #viewport.panning #svg-host a * {
+    cursor: grabbing;
+  }
+  #empty-state {
+    color: #64748b;
+    font-size: 13px;
+    padding: 24px 32px;
+    background: rgba(255, 255, 255, 0.85);
+    border-radius: 8px;
+    text-align: center;
+    white-space: nowrap;
+  }
+  #hint {
+    position: fixed;
+    right: 12px;
+    bottom: 10px;
+    font-size: 11px;
+    color: rgba(100, 116, 139, 0.78);
+    background: rgba(255, 255, 255, 0.72);
+    padding: 3px 8px;
+    border-radius: 6px;
+    pointer-events: none;
+  }
+  body.backdrop-dark #hint {
+    color: rgba(203, 213, 225, 0.78);
+    background: rgba(15, 23, 42, 0.65);
+  }
+</style>
+</head>
+<body class="backdrop-grid">
+  <div id="viewport">
+    <div id="canvas">
+      <div id="svg-host"><div id="empty-state">Rendering diagram preview…</div></div>
+    </div>
+    <div id="hint">Right-click item for Go to Code • Drag or scroll to pan • Ctrl+Scroll to zoom</div>
+  </div>
+<script>
+  const viewport = document.getElementById('viewport');
+  const canvas = document.getElementById('canvas');
+  const host = document.getElementById('svg-host');
+  const hintEl = document.getElementById('hint');
+  const isMac = /mac/i.test(navigator.platform || navigator.userAgent || '');
+  if (hintEl) {
+    const zoomKey = isMac ? '⌘+Scroll' : 'Ctrl+Scroll';
+    hintEl.textContent = `Right-click item for Go to Code • Drag or scroll to pan • ${zoomKey} to zoom`;
+  }
+
+  let naturalWidth = 0;
+  let naturalHeight = 0;
+  let scale = 1.0;
+  let panX = 32;
+  let panY = 32;
+  let hasInitialFit = false;
+  let userModifiedView = false;
+
+  function postToHost(name, payload) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[name]) {
+      window.webkit.messageHandlers[name].postMessage(payload);
+    } else if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage({ type: name, payload });
+    }
+  }
+
+  function decodeBase64UTF8(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+
+  function applyTransform() {
+    canvas.style.transform = `translate3d(${panX}px, ${panY}px, 0) scale(${scale})`;
+  }
+
+  function notifyZoom() {
+    const pct = Math.max(15, Math.min(500, Math.round(scale * 100)));
+    postToHost('zoomChanged', pct);
+  }
+
+  function fitAndCenter(notify) {
+    const vw = viewport.clientWidth;
+    const vh = viewport.clientHeight;
+    if (!naturalWidth || !naturalHeight || vw < 40 || vh < 40) return;
+
+    const availW = Math.max(80, vw - 64);
+    const availH = Math.max(80, vh - 64);
+    scale = Math.max(0.15, Math.min(1.5, Math.min(availW / naturalWidth, availH / naturalHeight)));
+    panX = Math.round((vw - naturalWidth * scale) / 2);
+    panY = Math.round((vh - naturalHeight * scale) / 2);
+    hasInitialFit = true;
+    applyTransform();
+    if (notify) notifyZoom();
+  }
+
+  window.setSVG = function(b64) {
+    if (!b64) {
+      naturalWidth = 0;
+      naturalHeight = 0;
+      host.innerHTML = '<div id="empty-state">Start typing PlantUML code to preview…</div>';
+      panX = 32;
+      panY = 32;
+      scale = 1.0;
+      applyTransform();
+      return;
+    }
+
+    const svgText = decodeBase64UTF8(b64);
+    host.innerHTML = svgText;
+    const svg = host.querySelector('svg');
+    if (!svg) return;
+
+    let w = parseFloat(svg.getAttribute('width'));
+    let h = parseFloat(svg.getAttribute('height'));
+    if ((isNaN(w) || isNaN(h) || w <= 0 || h <= 0) && svg.viewBox && svg.viewBox.baseVal) {
+      w = svg.viewBox.baseVal.width;
+      h = svg.viewBox.baseVal.height;
+    }
+    if (w > 0 && h > 0) {
+      naturalWidth = w;
+      naturalHeight = h;
+      svg.style.width = naturalWidth + 'px';
+      svg.style.height = naturalHeight + 'px';
+    }
+
+    if (!hasInitialFit || !userModifiedView) {
+      fitAndCenter(true);
+    } else {
+      applyTransform();
+    }
+  };
+
+  window.setZoom = function(percent) {
+    const nextScale = Math.max(0.15, Math.min(5.0, percent / 100.0));
+    if (Math.abs(nextScale - scale) < 0.001) return;
+    const vw = viewport.clientWidth || 600;
+    const vh = viewport.clientHeight || 600;
+    const cx = vw / 2;
+    const cy = vh / 2;
+    const ratio = nextScale / scale;
+    panX = cx - (cx - panX) * ratio;
+    panY = cy - (cy - panY) * ratio;
+    scale = nextScale;
+    userModifiedView = true;
+    applyTransform();
+  };
+
+  window.setBackdrop = function(mode) {
+    document.body.className = 'backdrop-' + mode;
+  };
+
+  window.zoomToFit = function() {
+    userModifiedView = false;
+    fitAndCenter(true);
+  };
+
+  // SVG Hit-Testing for Right-Click "Go to Code"
+  function cleanText(raw) {
+    return (raw || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function findClosestCandidateAtPoint(svg, clientX, clientY) {
+    const svgRect = svg.getBoundingClientRect();
+    if (!svgRect || svgRect.width < 1 || svgRect.height < 1) return null;
+    const vb = (svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width > 0)
+      ? svg.viewBox.baseVal
+      : { x: 0, y: 0, width: naturalWidth || svgRect.width, height: naturalHeight || svgRect.height };
+
+    const svgX = vb.x + ((clientX - svgRect.left) / svgRect.width) * vb.width;
+    const svgY = vb.y + ((clientY - svgRect.top) / svgRect.height) * vb.height;
+    const totalArea = Math.max(1, vb.width * vb.height);
+
+    let bestEl = null;
+    let bestArea = Infinity;
+    const candidates = svg.querySelectorAll('text, g[data-source-line], g[codeLine], g.message, g.link, g.entity, g.participant, g.cluster, g.note');
+    for (const el of candidates) {
+      if (typeof el.getBBox !== 'function') continue;
+      let box;
+      try { box = el.getBBox(); } catch (_) { continue; }
+      if (!box || box.width <= 0 || box.height <= 0) continue;
+      const area = box.width * box.height;
+      if (area > totalArea * 0.78) continue;
+
+      const pad = 6;
+      if (svgX >= box.x - pad && svgX <= box.x + box.width + pad &&
+          svgY >= box.y - pad && svgY <= box.y + box.height + pad) {
+        const weightedArea = (el.tagName && el.tagName.toLowerCase() === 'text') ? area * 0.5 : area;
+        if (weightedArea < bestArea) {
+          bestArea = weightedArea;
+          bestEl = el;
+        }
+      }
+    }
+    return bestEl;
+  }
+
+  function collectSpatialTextsInShape(svg, shapeEl) {
+    if (!shapeEl || typeof shapeEl.getBBox !== 'function') return [];
+    let box;
+    try { box = shapeEl.getBBox(); } catch (_) { return []; }
+    if (!box || box.width <= 0 || box.height <= 0) return [];
+    const svgW = naturalWidth || 1000;
+    const svgH = naturalHeight || 1000;
+    if (box.width * box.height > svgW * svgH * 0.75) return [];
+
+    const results = [];
+    const textEls = svg.querySelectorAll('text');
+    for (const t of textEls) {
+      let tb;
+      try { tb = t.getBBox(); } catch (_) { continue; }
+      const cx = tb.x + tb.width / 2;
+      const cy = tb.y + tb.height / 2;
+      if (cx >= box.x - 2 && cx <= box.x + box.width + 2 &&
+          cy >= box.y - 2 && cy <= box.y + box.height + 2) {
+        const txt = cleanText(t.textContent);
+        if (txt && !results.includes(txt)) results.push(txt);
+      }
+    }
+    return results;
+  }
+
+  window.inspectDiagramElementAt = function(target, clientX, clientY) {
+    const svg = host.querySelector('svg');
+    if (!svg) return {};
+
+    let node = target instanceof Element ? target : null;
+    if (!node || node === viewport || node === canvas || node === host || node === svg || !svg.contains(node)) {
+      const near = findClosestCandidateAtPoint(svg, clientX, clientY);
+      if (near) {
+        node = near;
+      } else {
+        return {};
+      }
+    }
+
+    const textEl = node.closest ? node.closest('text') : null;
+    const clickedText = textEl ? cleanText(textEl.textContent) : null;
+
+    const semanticSelector = '[data-source-line], [codeLine], g.entity, g.participant, g.participant-lifeline, g.message, g.link, g.cluster, g.note, g.title, g.start_entity, g.end_entity';
+    const matchedGroup = node.closest ? node.closest(semanticSelector) : null;
+
+    let rawSourceLine = null;
+    let qualifiedName = null;
+    let elementClass = null;
+
+    if (matchedGroup) {
+      const lineStr = matchedGroup.getAttribute('data-source-line') || matchedGroup.getAttribute('codeLine');
+      if (lineStr !== null && lineStr !== undefined && lineStr !== '') {
+        const parsed = parseInt(lineStr, 10);
+        if (!Number.isNaN(parsed)) rawSourceLine = parsed;
+      }
+      qualifiedName = matchedGroup.getAttribute('data-qualified-name') || null;
+      elementClass = matchedGroup.getAttribute('class') || null;
+    }
+
+    const groupTexts = [];
+    if (matchedGroup && matchedGroup.querySelectorAll) {
+      const texts = matchedGroup.querySelectorAll('text');
+      for (const t of texts) {
+        const txt = cleanText(t.textContent);
+        if (txt && !groupTexts.includes(txt)) groupTexts.push(txt);
+      }
+    } else if (node !== svg) {
+      const spatial = collectSpatialTextsInShape(svg, node);
+      for (const s of spatial) groupTexts.push(s);
+    }
+
+    const out = { groupTexts };
+    if (rawSourceLine !== null) out.rawSourceLine = rawSourceLine;
+    if (qualifiedName) out.qualifiedName = qualifiedName;
+    if (clickedText) out.clickedText = clickedText;
+    if (elementClass) out.elementClass = elementClass;
+    return out;
+  };
+
+  window.inspectSelectorForTest = function(selector) {
+    const el = document.querySelector(selector);
+    if (!el) return JSON.stringify({});
+    const rect = el.getBoundingClientRect();
+    const res = window.inspectDiagramElementAt(el, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return JSON.stringify(res);
+  };
+
+  window.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const hit = window.inspectDiagramElementAt(e.target, e.clientX, e.clientY);
+    postToHost('contextMenuRequested', {
+      hit,
+      clientX: e.clientX,
+      clientY: e.clientY
+    });
+  });
+
+  // Drag-to-pan via Pointer Events (left mouse button without Control-click),
+  // with click pass-through for SVG hyperlinks (<a href> / <a xlink:href>)
+  function findAnchor(target) {
+    return (target instanceof Element && target.closest) ? target.closest('a') : null;
+  }
+
+  function getAnchorHref(anchor) {
+    if (!anchor) return null;
+    const raw = anchor.getAttribute('href')
+      || anchor.getAttributeNS('http://www.w3.org/1999/xlink', 'href')
+      || anchor.getAttribute('xlink:href');
+    if (typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    return trimmed.length > 0 ? trimmed : null;
+  }
+
+  let isPointerDown = false;
+  let isPanning = false;
+  let didDrag = false;
+  let downX = 0;
+  let downY = 0;
+  let lastX = 0;
+  let lastY = 0;
+  let pressedAnchor = null;
+
+  host.addEventListener('click', (e) => {
+    if (findAnchor(e.target)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  });
+
+  viewport.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.ctrlKey) return;
+    isPointerDown = true;
+    isPanning = false;
+    didDrag = false;
+    downX = e.clientX;
+    downY = e.clientY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    pressedAnchor = findAnchor(e.target);
+  });
+
+  viewport.addEventListener('pointermove', (e) => {
+    if (!isPointerDown) return;
+    if (!didDrag) {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) < 4) return;
+      didDrag = true;
+      isPanning = true;
+      viewport.classList.add('panning');
+      try { viewport.setPointerCapture(e.pointerId); } catch (_) {}
+    }
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    panX += dx;
+    panY += dy;
+    userModifiedView = true;
+    applyTransform();
+  });
+
+  function stopPan(e) {
+    if (!isPointerDown) return;
+    const wasDrag = didDrag;
+    const anchor = pressedAnchor;
+    isPointerDown = false;
+    isPanning = false;
+    didDrag = false;
+    pressedAnchor = null;
+    viewport.classList.remove('panning');
+    if (wasDrag) {
+      try { viewport.releasePointerCapture(e.pointerId); } catch (_) {}
+    } else if (e.type === 'pointerup' && anchor) {
+      const href = getAnchorHref(anchor);
+      if (href) {
+        postToHost('openExternalURL', href);
+      }
+    }
+  }
+  viewport.addEventListener('pointerup', stopPan);
+  viewport.addEventListener('pointercancel', stopPan);
+
+  // Double-click resets to fit (ignore double-clicks on hyperlinks)
+  viewport.addEventListener('dblclick', (e) => {
+    if (findAnchor(e.target)) return;
+    userModifiedView = false;
+    fitAndCenter(true);
+  });
+
+  // Trackpad two-finger scroll pans; pinch or Cmd/Ctrl+wheel zooms around cursor
+  viewport.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) {
+      const rect = viewport.getBoundingClientRect();
+      const cx = e.clientX - rect.left;
+      const cy = e.clientY - rect.top;
+      const factor = Math.exp(-e.deltaY * 0.008);
+      const nextScale = Math.max(0.15, Math.min(5.0, scale * factor));
+      const ratio = nextScale / scale;
+      panX = cx - (cx - panX) * ratio;
+      panY = cy - (cy - panY) * ratio;
+      scale = nextScale;
+      userModifiedView = true;
+      applyTransform();
+      notifyZoom();
+    } else {
+      panX -= e.deltaX;
+      panY -= e.deltaY;
+      userModifiedView = true;
+      applyTransform();
+    }
+  }, { passive: false });
+
+  // Re-center / initial fit when pane toggles or window resizes
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => {
+      if (naturalWidth > 0 && (!hasInitialFit || !userModifiedView)) {
+        fitAndCenter(true);
+      }
+    });
+    ro.observe(viewport);
+  }
+</script>
+</body>
+</html>

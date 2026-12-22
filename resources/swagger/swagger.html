@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Topograph Swagger / OpenAPI Viewer</title>
+<link rel="stylesheet" href="swagger-ui.css" />
+<style>
+  :root {
+    color-scheme: light dark;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: auto;
+    min-height: 100%;
+    overflow-x: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  }
+  body[data-backdrop="light"] {
+    background: #ffffff;
+    color: #1f2937;
+  }
+  body[data-backdrop="grid"] {
+    background-color: #fbfcfe;
+    background-image:
+      linear-gradient(to right, rgba(15, 23, 42, 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(15, 23, 42, 0.045) 1px, transparent 1px);
+    background-size: 20px 20px;
+    color: #1f2937;
+  }
+  body[data-backdrop="dark"] {
+    background: #0d131d;
+    color: #e6edf3;
+  }
+
+  #swagger-ui {
+    padding: 8px 16px 36px;
+  }
+
+  .swagger-ui .topbar { display: none !important; }
+  .swagger-ui .information-container { margin: 16px 0 8px !important; }
+  .swagger-ui .scheme-container {
+    box-shadow: none !important;
+    border-radius: 8px;
+    margin-bottom: 12px !important;
+    padding: 14px 16px !important;
+  }
+
+  #swagger-error {
+    display: none;
+    margin: 24px auto;
+    max-width: 760px;
+    padding: 16px 18px;
+    border-radius: 8px;
+    border: 1px solid rgba(239, 68, 68, 0.45);
+    background: rgba(239, 68, 68, 0.10);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+  }
+  #swagger-error .err-title {
+    font-weight: 700;
+    color: #ef4444;
+    margin-bottom: 6px;
+    font-size: 13px;
+  }
+
+  /* Dark / Blueprint backdrop overrides */
+  body[data-backdrop="dark"] .swagger-ui,
+  body[data-backdrop="dark"] .swagger-ui .info .title,
+  body[data-backdrop="dark"] .swagger-ui .info li,
+  body[data-backdrop="dark"] .swagger-ui .info p,
+  body[data-backdrop="dark"] .swagger-ui .info table,
+  body[data-backdrop="dark"] .swagger-ui .opblock-tag,
+  body[data-backdrop="dark"] .swagger-ui .opblock-tag small,
+  body[data-backdrop="dark"] .swagger-ui .opblock .opblock-summary-operation-id,
+  body[data-backdrop="dark"] .swagger-ui .opblock .opblock-summary-path,
+  body[data-backdrop="dark"] .swagger-ui .opblock .opblock-summary-path__deprecated,
+  body[data-backdrop="dark"] .swagger-ui .opblock .opblock-summary-description,
+  body[data-backdrop="dark"] .swagger-ui .opblock-description-wrapper p,
+  body[data-backdrop="dark"] .swagger-ui .opblock-external-docs-wrapper p,
+  body[data-backdrop="dark"] .swagger-ui .opblock-title_normal p,
+  body[data-backdrop="dark"] .swagger-ui table thead tr td,
+  body[data-backdrop="dark"] .swagger-ui table thead tr th,
+  body[data-backdrop="dark"] .swagger-ui .parameter__name,
+  body[data-backdrop="dark"] .swagger-ui .parameter__type,
+  body[data-backdrop="dark"] .swagger-ui .response-col_status,
+  body[data-backdrop="dark"] .swagger-ui .response-col_description,
+  body[data-backdrop="dark"] .swagger-ui .response-col_links,
+  body[data-backdrop="dark"] .swagger-ui .tab li,
+  body[data-backdrop="dark"] .swagger-ui .model-title,
+  body[data-backdrop="dark"] .swagger-ui .model,
+  body[data-backdrop="dark"] .swagger-ui .prop-type,
+  body[data-backdrop="dark"] .swagger-ui .prop-format,
+  body[data-backdrop="dark"] .swagger-ui label,
+  body[data-backdrop="dark"] .swagger-ui .servers-title,
+  body[data-backdrop="dark"] .swagger-ui .btn,
+  body[data-backdrop="dark"] .swagger-ui section.models h4,
+  body[data-backdrop="dark"] .swagger-ui .renderedMarkdown p,
+  body[data-backdrop="dark"] .swagger-ui .renderedMarkdown li {
+    color: #e6edf3 !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui .scheme-container {
+    background: #131b28 !important;
+    border: 1px solid #263348 !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui .opblock-tag {
+    border-bottom-color: #263348 !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui .opblock .opblock-section-header {
+    background: #151f2e !important;
+    box-shadow: none !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui .opblock .opblock-section-header h4 {
+    color: #e6edf3 !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui .opblock {
+    background: #111927 !important;
+    border-color: #263348 !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui .model-box,
+  body[data-backdrop="dark"] .swagger-ui section.models,
+  body[data-backdrop="dark"] .swagger-ui section.models .model-container {
+    background: #131b28 !important;
+    border-color: #263348 !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui input,
+  body[data-backdrop="dark"] .swagger-ui select,
+  body[data-backdrop="dark"] .swagger-ui textarea {
+    background: #0b1018 !important;
+    color: #e6edf3 !important;
+    border-color: #2c3b52 !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui .filter-container .operation-filter-input {
+    background: #131b28 !important;
+    color: #e6edf3 !important;
+    border: 1px solid #2c3b52 !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui .btn {
+    background: #172131 !important;
+    border-color: #32435d !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui .markdown code,
+  body[data-backdrop="dark"] .swagger-ui .renderedMarkdown code {
+    background: rgba(148, 163, 184, 0.16) !important;
+    color: #93c5fd !important;
+  }
+  body[data-backdrop="dark"] .swagger-ui svg.arrow,
+  body[data-backdrop="dark"] .swagger-ui .expand-operation svg,
+  body[data-backdrop="dark"] .swagger-ui .model-toggle::after {
+    filter: invert(0.85);
+  }
+  body[data-backdrop="dark"] .swagger-ui a {
+    color: #60a5fa !important;
+  }
+</style>
+</head>
+<body data-backdrop="grid">
+<div id="swagger-error"></div>
+<div id="swagger-ui"></div>
+<script src="swagger-ui-bundle.js"></script>
+<script>
+(function () {
+  if (window.location.protocol !== 'http:' && window.location.protocol !== 'https:') {
+    const baseEl = document.createElement('base');
+    baseEl.setAttribute('href', 'http://topograph.local/spec.json');
+    document.head.appendChild(baseEl);
+  }
+
+  function postHostMessage(type, payload) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[type]) {
+      window.webkit.messageHandlers[type].postMessage(payload);
+    } else if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage({ type: type, payload: payload });
+    }
+  }
+
+  let currentZoom = 100;
+  let activeUI = null;
+  let resizeTimer = null;
+
+  function scheduleVirtualizerSync() {
+    if (resizeTimer) cancelAnimationFrame(resizeTimer);
+    resizeTimer = requestAnimationFrame(function () {
+      window.dispatchEvent(new Event('resize'));
+    });
+  }
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const uiRoot = document.getElementById('swagger-ui');
+    if (uiRoot) {
+      const ro = new ResizeObserver(function () {
+        scheduleVirtualizerSync();
+      });
+      ro.observe(uiRoot);
+    }
+  }
+
+  window.setBackdrop = function (mode) {
+    const next = mode || 'light';
+    document.body.setAttribute('data-backdrop', next);
+    document.documentElement.classList.toggle('dark-mode', next === 'dark');
+  };
+
+  window.syncZoomState = function (percent) {
+    currentZoom = Math.max(25, Math.min(250, Math.round(Number(percent) || 100)));
+  };
+
+  window.setZoom = function (percent) {
+    window.syncZoomState(percent);
+  };
+
+  window.addEventListener('wheel', function (e) {
+    if (e.metaKey || e.ctrlKey) {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 10 : -10;
+      const next = Math.max(25, Math.min(250, currentZoom + delta));
+      window.syncZoomState(next);
+      postHostMessage('zoomChanged', next);
+    }
+  }, { passive: false });
+
+  const FastJSONParserPlugin = function () {
+    return {
+      statePlugins: {
+        spec: {
+          wrapActions: {
+            parseToJson: function (oriAction, system) {
+              return function (str) {
+                const raw = typeof str === 'string' ? str : system.specSelectors.specStr();
+                if (typeof raw === 'string') {
+                  const trimmed = raw.trimStart();
+                  if (trimmed.startsWith('{')) {
+                    try {
+                      const parsed = JSON.parse(raw);
+                      if (parsed && typeof parsed === 'object') {
+                        system.errActions.clear({ source: 'parser' });
+                        return system.specActions.updateJsonSpec(parsed);
+                      }
+                    } catch (_) {
+                      // Fall back to default parser for accurate line-numbered errors
+                    }
+                  }
+                }
+                return oriAction(str);
+              };
+            }
+          }
+        }
+      }
+    };
+  };
+
+  function extractLineNumber(text, err) {
+    const msg = (err && err.message) ? String(err.message) : '';
+    const lineMatch = msg.match(/line\s+(\d+)/i);
+    if (lineMatch) {
+      return Math.max(1, parseInt(lineMatch[1], 10));
+    }
+    const posMatch = msg.match(/position\s+(\d+)/i);
+    if (posMatch) {
+      const pos = Math.min(text.length, Math.max(0, parseInt(posMatch[1], 10)));
+      return text.slice(0, pos).split('\n').length;
+    }
+    return 1;
+  }
+
+  function countOperations(spec) {
+    if (!spec || typeof spec !== 'object' || !spec.paths || typeof spec.paths !== 'object') {
+      return 0;
+    }
+    const methods = ['get', 'post', 'put', 'patch', 'delete', 'options', 'head', 'trace'];
+    let count = 0;
+    for (const pathKey of Object.keys(spec.paths)) {
+      const item = spec.paths[pathKey];
+      if (!item || typeof item !== 'object') continue;
+      for (const m of methods) {
+        if (item[m]) count += 1;
+      }
+    }
+    return count;
+  }
+
+  function showError(line, message) {
+    const errEl = document.getElementById('swagger-error');
+    const uiEl = document.getElementById('swagger-ui');
+    if (uiEl) uiEl.innerHTML = '';
+    if (errEl) {
+      errEl.style.display = 'block';
+      errEl.innerHTML = '';
+      const title = document.createElement('div');
+      title.className = 'err-title';
+      title.textContent = 'Swagger / OpenAPI Parse Error (Line ' + line + ')';
+      const body = document.createElement('div');
+      body.textContent = message;
+      errEl.appendChild(title);
+      errEl.appendChild(body);
+    }
+    postHostMessage('swaggerError', { line: line, message: String(message) });
+  }
+
+  window.loadSpecFromURL = async function (url) {
+    const start = performance.now();
+    const errEl = document.getElementById('swagger-error');
+    if (errEl) {
+      errEl.style.display = 'none';
+      errEl.textContent = '';
+    }
+
+    try {
+      const resp = await fetch(url, { cache: 'no-store' });
+      if (!resp.ok) {
+        throw new Error('Failed to load specification (HTTP ' + resp.status + ')');
+      }
+      const text = await resp.text();
+      const trimmed = text.trim();
+      if (!trimmed) {
+        showError(1, 'Specification document is empty.');
+        return;
+      }
+
+      if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+        let parsedSpec;
+        try {
+          parsedSpec = JSON.parse(text);
+        } catch (parseErr) {
+          const line = extractLineNumber(text, parseErr);
+          showError(line, parseErr.message || 'Invalid JSON specification');
+          return;
+        }
+
+        if (!parsedSpec || typeof parsedSpec !== 'object' || (!parsedSpec.openapi && !parsedSpec.swagger)) {
+          showError(1, 'JSON document is missing top-level "openapi" or "swagger" field.');
+          return;
+        }
+
+        const endpointCount = countOperations(parsedSpec);
+        const title = parsedSpec.info && parsedSpec.info.title ? String(parsedSpec.info.title) : '';
+        const version = parsedSpec.info && parsedSpec.info.version ? String(parsedSpec.info.version) : '';
+        const isLargeSpec = endpointCount > 60;
+
+        const uiEl = document.getElementById('swagger-ui');
+        if (uiEl) uiEl.innerHTML = '';
+
+        activeUI = SwaggerUIBundle({
+          dom_id: '#swagger-ui',
+          presets: [SwaggerUIBundle.presets.apis],
+          plugins: [FastJSONParserPlugin],
+          layout: 'BaseLayout',
+          filter: true,
+          docExpansion: isLargeSpec ? 'none' : 'list',
+          defaultModelsExpandDepth: 0,
+          defaultModelExpandDepth: 1,
+          syntaxHighlight: endpointCount > 80 ? { activated: false } : { activated: true, theme: 'agate' },
+          validatorUrl: null,
+          tryItOutEnabled: false,
+          deepLinking: false,
+          displayRequestDuration: true
+        });
+        activeUI.specActions.updateUrl('http://topograph.local/spec.json');
+        activeUI.specActions.updateLoadingStatus('success');
+        activeUI.specActions.updateSpec(text);
+
+        scheduleVirtualizerSync();
+        setTimeout(scheduleVirtualizerSync, 120);
+
+        const durationMs = Math.max(1, Math.round(performance.now() - start));
+        postHostMessage('swaggerRendered', {
+          durationMs: durationMs,
+          endpointCount: endpointCount,
+          title: title,
+          version: version
+        });
+      } else {
+        const uiEl = document.getElementById('swagger-ui');
+        if (uiEl) uiEl.innerHTML = '';
+
+        activeUI = SwaggerUIBundle({
+          dom_id: '#swagger-ui',
+          presets: [SwaggerUIBundle.presets.apis],
+          plugins: [FastJSONParserPlugin],
+          layout: 'BaseLayout',
+          filter: true,
+          docExpansion: 'none',
+          defaultModelsExpandDepth: 0,
+          defaultModelExpandDepth: 1,
+          syntaxHighlight: { activated: false },
+          validatorUrl: null,
+          tryItOutEnabled: false,
+          deepLinking: false,
+          displayRequestDuration: true
+        });
+        activeUI.specActions.updateUrl('http://topograph.local/spec.yaml');
+        activeUI.specActions.updateLoadingStatus('success');
+        activeUI.specActions.updateSpec(text);
+
+        setTimeout(function () {
+          scheduleVirtualizerSync();
+          const durationMs = Math.max(1, Math.round(performance.now() - start));
+          const endpointCount = document.querySelectorAll('#swagger-ui .opblock').length;
+          const titleEl = document.querySelector('#swagger-ui .info .title');
+          const title = titleEl ? titleEl.textContent.trim() : '';
+          postHostMessage('swaggerRendered', {
+            durationMs: durationMs,
+            endpointCount: endpointCount,
+            title: title,
+            version: ''
+          });
+        }, 60);
+      }
+    } catch (err) {
+      showError(1, err && err.message ? err.message : String(err));
+    }
+  };
+})();
+</script>
+</body>
+</html>
