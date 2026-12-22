@@ -15,6 +15,24 @@ public static class DiagramDocumentModeExtensions
 {
     public static bool IsDiagramFormat(this DiagramDocumentMode mode) =>
         mode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn or DiagramDocumentMode.Whiteboard or DiagramDocumentMode.SqlDdl;
+
+    public static bool SupportsCompareMode(this DiagramDocumentMode mode) =>
+        mode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn or DiagramDocumentMode.SqlDdl or DiagramDocumentMode.Swagger or DiagramDocumentMode.JsonData;
+
+    public static bool IsStructuredCompareMode(this DiagramDocumentMode mode) =>
+        mode is DiagramDocumentMode.SqlDdl or DiagramDocumentMode.Swagger or DiagramDocumentMode.JsonData;
+
+    public static string DisplayName(this DiagramDocumentMode mode) => mode switch
+    {
+        DiagramDocumentMode.PlantUML => "PlantUML",
+        DiagramDocumentMode.Bpmn => "BPMN 2.0",
+        DiagramDocumentMode.Whiteboard => "Whiteboard",
+        DiagramDocumentMode.SqlDdl => "SQL / DBML",
+        DiagramDocumentMode.Markdown => "Markdown",
+        DiagramDocumentMode.Swagger => "OpenAPI / Swagger",
+        DiagramDocumentMode.JsonData => "JSON / Data",
+        _ => mode.ToString()
+    };
 }
 
 public enum LayoutDirection

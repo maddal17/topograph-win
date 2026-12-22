@@ -15,7 +15,10 @@ public enum CompareStrategy
 {
     BpmnSemanticOverlay,
     PlantUmlUnifiedGraph,
-    PlantUmlSvgOverlay
+    PlantUmlSvgOverlay,
+    SqlSchemaDiff,
+    OpenApiDiff,
+    JsonDataDiff
 }
 
 public static class CompareStrategyExtensions
@@ -25,6 +28,9 @@ public static class CompareStrategyExtensions
         CompareStrategy.BpmnSemanticOverlay => "bpmnSemanticOverlay",
         CompareStrategy.PlantUmlUnifiedGraph => "plantUmlUnifiedGraph",
         CompareStrategy.PlantUmlSvgOverlay => "plantUmlSvgOverlay",
+        CompareStrategy.SqlSchemaDiff => "sqlSchemaDiff",
+        CompareStrategy.OpenApiDiff => "openApiDiff",
+        CompareStrategy.JsonDataDiff => "jsonDataDiff",
         _ => "plantUmlSvgOverlay"
     };
 
@@ -33,6 +39,9 @@ public static class CompareStrategyExtensions
         CompareStrategy.BpmnSemanticOverlay => "BPMN Coordinate Overlay",
         CompareStrategy.PlantUmlUnifiedGraph => "Unified Diff Graph",
         CompareStrategy.PlantUmlSvgOverlay => "Aligned SVG Overlay",
+        CompareStrategy.SqlSchemaDiff => "SQL / DBML Schema Diff",
+        CompareStrategy.OpenApiDiff => "OpenAPI Contract Diff",
+        CompareStrategy.JsonDataDiff => "Structured Data Diff",
         _ => "Aligned SVG Overlay"
     };
 
@@ -178,6 +187,9 @@ public sealed record DiagramDiffReport(
     {
         "bpmnSemanticOverlay" => CompareStrategy.BpmnSemanticOverlay,
         "plantUmlUnifiedGraph" => CompareStrategy.PlantUmlUnifiedGraph,
+        "sqlSchemaDiff" => CompareStrategy.SqlSchemaDiff,
+        "openApiDiff" => CompareStrategy.OpenApiDiff,
+        "jsonDataDiff" => CompareStrategy.JsonDataDiff,
         _ => CompareStrategy.PlantUmlSvgOverlay
     };
 

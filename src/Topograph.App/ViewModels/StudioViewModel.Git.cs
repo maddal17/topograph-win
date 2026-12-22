@@ -91,7 +91,7 @@ public sealed partial class StudioViewModel
 
     public bool CanCompareActiveWithGitHead =>
         _hasActiveDocument
-        && (_documentMode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn)
+        && _documentMode.SupportsCompareMode()
         && _gitSnapshot.IsGitRepo
         && _currentFilePath is not null
         && GitRelativePathForActiveFile is not null;
@@ -474,22 +474,15 @@ public sealed partial class StudioViewModel
     public void CompareWorkingChangeWithGitHead(GitChangedFile change)
     {
         if (!_gitSnapshot.IsGitRepo || _gitSnapshot.RepoRootPath is null) return;
-        if (!change.IsDiagramFile)
-        {
-            if (File.Exists(change.FullPath))
-            {
-                OpenFile(change.FullPath);
-                ShowTransientStatus($"Opened {change.FileName} (visual diff overlay supports PlantUML & BPMN)");
-            }
-            else
-            {
-                ShowTransientStatus($"{change.FileName} was deleted in the working tree", isWarning: true);
-            }
-            return;
-        }
 
         if (change.EffectiveStatus == GitChangeStatus.Deleted || !File.Exists(change.FullPath))
         {
+            var urlMode = BpmnSupport.DetectMode(change.FullPath, string.Empty);
+            if (!change.IsDiagramFile && !urlMode.SupportsCompareMode())
+            {
+                ShowTransientStatus($"{change.FileName} was deleted in the working tree", isWarning: true);
+                return;
+            }
             var repoRoot = _gitSnapshot.RepoRootPath;
             var lookupRel = change.OriginalRelativePath ?? change.RelativePath;
             _ = Task.Run(() =>
@@ -497,7 +490,14 @@ public sealed partial class StudioViewModel
                 var headContent = GitService.FileContentAtRevision("HEAD", lookupRel, repoRoot);
                 Application.Current?.Dispatcher.Invoke(() =>
                 {
-                    var mode = change.IsBpmnFile ? DiagramDocumentMode.Bpmn : DiagramDocumentMode.PlantUML;
+                    var mode = change.IsBpmnFile
+                        ? DiagramDocumentMode.Bpmn
+                        : (change.IsPlantUmlFile ? DiagramDocumentMode.PlantUML : BpmnSupport.DetectMode(change.FullPath, headContent ?? string.Empty));
+                    if (!mode.SupportsCompareMode())
+                    {
+                        ShowTransientStatus($"{change.FileName} was deleted in the working tree", isWarning: true);
+                        return;
+                    }
                     EnterCompareMode(
                         new CompareSideDescriptor(CompareSourceKind.GitRevision, $"{change.FileName} (HEAD)"),
                         new CompareSideDescriptor(CompareSourceKind.GitRevision, $"{change.FileName} (Deleted)"),
@@ -508,6 +508,16 @@ public sealed partial class StudioViewModel
                         mode);
                 });
             });
+            return;
+        }
+
+        string diskSample = string.Empty;
+        try { diskSample = File.ReadAllText(change.FullPath, Encoding.UTF8); } catch { }
+        var detectedMode = BpmnSupport.DetectMode(change.FullPath, diskSample);
+        if (!detectedMode.SupportsCompareMode())
+        {
+            OpenFile(change.FullPath);
+            ShowTransientStatus($"Opened {change.FileName} (Compare Mode supports PlantUML, BPMN, SQL/DBML, OpenAPI & JSON/YAML)");
             return;
         }
 

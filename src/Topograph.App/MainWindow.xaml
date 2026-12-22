@@ -607,6 +607,7 @@
 
                                 <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
                                 <controls:ComparePreviewControl x:Name="ComparePreview" Grid.Row="2" />
+                                <controls:StructuredCompareControl x:Name="StructuredCompare" Grid.Row="2" Visibility="Collapsed" />
                             </Grid>
 
                             <Button x:Name="ExitFullScreenButton"

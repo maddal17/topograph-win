@@ -32,6 +32,8 @@ public partial class InspectorPanelControl : UserControl
                 or nameof(StudioViewModel.WhiteboardSnapToGrid)
                 or nameof(StudioViewModel.WhiteboardInspectorState)
                 or nameof(StudioViewModel.IsCompareModeActive)
+                or nameof(StudioViewModel.CompareDocumentMode)
+                or nameof(StudioViewModel.CompareGeneratedMigrationSql)
                 or nameof(StudioViewModel.CompareReport)
                 or nameof(StudioViewModel.CompareErrorMessage)
                 or nameof(StudioViewModel.CompareShowAdded)
@@ -594,6 +596,19 @@ public partial class InspectorPanelControl : UserControl
             var wt = new TextBlock { Text = w, TextWrapping = TextWrapping.Wrap, FontSize = 10.5, Margin = new Thickness(0, 4, 0, 0) };
             wt.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
             summaryStack.Children.Add(wt);
+        }
+        if (_vm.CompareDocumentMode == DiagramDocumentMode.SqlDdl && !string.IsNullOrWhiteSpace(_vm.CompareGeneratedMigrationSql))
+        {
+            var openMigBtn = new Button
+            {
+                Content = "Open Migration SQL",
+                Margin = new Thickness(0, 8, 0, 0),
+                Padding = new Thickness(8, 4, 8, 4),
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            openMigBtn.SetResourceReference(StyleProperty, "AccentButtonStyle");
+            openMigBtn.Click += (_, _) => _vm.OpenCompareMigrationSql();
+            summaryStack.Children.Add(openMigBtn);
         }
         CompareItemsHost.Children.Add(MakeCard("COMPARE SUMMARY", summaryStack));
 

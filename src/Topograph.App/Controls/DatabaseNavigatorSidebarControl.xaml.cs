@@ -135,6 +135,14 @@ public partial class DatabaseNavigatorSidebarControl : UserControl
                 btn.Content = sp;
                 var captured = p;
                 btn.Click += (_, _) => _vm.ImportEfMigrationProfile(captured);
+                var ctx = new ContextMenu();
+                var openEr = new MenuItem { Header = "Open DDL in ER Diagram" };
+                openEr.Click += (_, _) => _vm.ImportEfMigrationProfile(captured);
+                var diffLive = new MenuItem { Header = $"Diff vs. Live PG DB ({captured.Database})" };
+                diffLive.Click += async (_, _) => await _vm.DiffEfProfileAgainstPgDatabaseAsync(captured);
+                ctx.Items.Add(openEr);
+                ctx.Items.Add(diffLive);
+                btn.ContextMenu = ctx;
                 ProfilesHost.Children.Add(btn);
             }
         }
@@ -151,6 +159,16 @@ public partial class DatabaseNavigatorSidebarControl : UserControl
                 IsExpanded = true,
                 Tag = schema
             };
+            var schemaMenu = new ContextMenu();
+            var capturedDb = catalog.Database;
+            var capturedSchema = schema.Name;
+            var visSchema = new MenuItem { Header = "Visualize Schema as ER Diagram" };
+            visSchema.Click += async (_, _) => await _vm!.VisualizePgSchemaAsErAsync(capturedDb, capturedSchema);
+            var diffSchema = new MenuItem { Header = "Diff Active SQL vs. Schema" };
+            diffSchema.Click += async (_, _) => await _vm!.DiffActiveSqlAgainstPgDatabaseAsync(capturedDb, capturedSchema);
+            schemaMenu.Items.Add(visSchema);
+            schemaMenu.Items.Add(diffSchema);
+            schemaItem.ContextMenu = schemaMenu;
             schemaItem.SetResourceReference(ForegroundProperty, "PrimaryTextBrush");
             foreach (var tbl in schema.Tables)
             {
@@ -223,4 +241,18 @@ public partial class DatabaseNavigatorSidebarControl : UserControl
 
     private void OnImportEfClick(object sender, RoutedEventArgs e) => _vm?.ImportEfMigrationsDialog();
     private void OnOpenSettingsClick(object sender, RoutedEventArgs e) => OpenSettingsRequested?.Invoke();
+
+    private async void OnVisualizeDbAsErClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null) return;
+        var db = !string.IsNullOrWhiteSpace(DatabaseCombo.Text) ? DatabaseCombo.Text.Trim() : _vm.PgSelectedDatabase;
+        await _vm.VisualizePgSchemaAsErAsync(db);
+    }
+
+    private async void OnDiffDbVsActiveSqlClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null) return;
+        var db = !string.IsNullOrWhiteSpace(DatabaseCombo.Text) ? DatabaseCombo.Text.Trim() : _vm.PgSelectedDatabase;
+        await _vm.DiffActiveSqlAgainstPgDatabaseAsync(db);
+    }
 }

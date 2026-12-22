@@ -32,6 +32,7 @@ public sealed partial class StudioViewModel
     private string? _compareBaseFilePath;
     private string? _compareTargetFilePath;
     private DiagramDiffReport? _compareReport;
+    private string? _compareGeneratedMigrationSql;
     private string _comparePayloadJson = string.Empty;
     private ulong _comparePayloadRevision;
     private Guid _compareSessionNonce = Guid.NewGuid();
@@ -67,6 +68,7 @@ public sealed partial class StudioViewModel
     public CompareSideDescriptor? CompareBaseDescriptor => _compareBaseDescriptor;
     public CompareSideDescriptor? CompareTargetDescriptor => _compareTargetDescriptor;
     public DiagramDiffReport? CompareReport => _compareReport;
+    public string? CompareGeneratedMigrationSql => _compareGeneratedMigrationSql;
     public string ComparePayloadJson => _comparePayloadJson;
     public ulong ComparePayloadRevision => _comparePayloadRevision;
     public Guid CompareSessionNonce => _compareSessionNonce;
@@ -123,7 +125,7 @@ public sealed partial class StudioViewModel
     }
 
     public bool CanCompareSavedOnDisk =>
-        _hasActiveDocument && (_documentMode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn) && (_currentFilePath is not null || (_currentSavedBaseline is not null && _isDirty));
+        _hasActiveDocument && _documentMode.SupportsCompareMode() && (_currentFilePath is not null || (_currentSavedBaseline is not null && _isDirty));
 
     public IEnumerable<DiagramDiffItem> FilteredCompareDiffItems
     {
@@ -143,17 +145,23 @@ public sealed partial class StudioViewModel
 
     public void OpenCompareFilePanel()
     {
-        if (!_hasActiveDocument || _documentMode is not (DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn))
+        if (!_hasActiveDocument || !_documentMode.SupportsCompareMode())
         {
-            ShowTransientStatus("Compare overlay is available for PlantUML and BPMN diagrams", isWarning: true);
+            ShowTransientStatus("Compare Mode is available for PlantUML, BPMN, SQL/DBML, OpenAPI, and JSON/YAML files", isWarning: true);
             return;
         }
+        var filter = _documentMode switch
+        {
+            DiagramDocumentMode.Bpmn => "BPMN 2.0 Diagrams|*.bpmn;*.bpmn2;*.xml|All Files|*.*",
+            DiagramDocumentMode.SqlDdl => "SQL / DBML Schemas|*.sql;*.dbml;*.ddl;*.psql|All Files|*.*",
+            DiagramDocumentMode.Swagger => "OpenAPI / Swagger|*.json;*.yaml;*.yml|All Files|*.*",
+            DiagramDocumentMode.JsonData => "JSON / YAML / HTTP|*.json;*.jsonc;*.jsonl;*.ndjson;*.yaml;*.yml;*.http;*.rest|All Files|*.*",
+            _ => "PlantUML Diagrams|*.puml;*.plantuml;*.iuml;*.wsd;*.pu|All Files|*.*"
+        };
         var dlg = new OpenFileDialog
         {
-            Title = "Compare Against Diagram File (Base)",
-            Filter = _documentMode == DiagramDocumentMode.Bpmn
-                ? "BPMN 2.0 Diagrams|*.bpmn;*.bpmn2;*.xml|All Files|*.*"
-                : "PlantUML Diagrams|*.puml;*.plantuml;*.iuml;*.wsd;*.pu|All Files|*.*",
+            Title = $"Compare Against {_documentMode.DisplayName()} File (Base)",
+            Filter = filter,
             InitialDirectory = _currentFilePath is not null
                 ? Path.GetDirectoryName(_currentFilePath)
                 : (_workspaceFolderPath ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
@@ -166,9 +174,9 @@ public sealed partial class StudioViewModel
 
     public void StartCompareWithFile(string filePath)
     {
-        if (!_hasActiveDocument || _documentMode is not (DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn))
+        if (!_hasActiveDocument || !_documentMode.SupportsCompareMode())
         {
-            ShowTransientStatus("Compare overlay is available for PlantUML and BPMN diagrams", isWarning: true);
+            ShowTransientStatus("Compare Mode is available for PlantUML, BPMN, SQL/DBML, OpenAPI, and JSON/YAML files", isWarning: true);
             return;
         }
         var fullPath = Path.GetFullPath(filePath);
@@ -197,11 +205,14 @@ public sealed partial class StudioViewModel
         }
 
         var detected = BpmnSupport.DetectMode(fullPath, baseContent);
-        if (detected != _documentMode)
+        bool isCompatible = detected == _documentMode
+            || (_documentMode == DiagramDocumentMode.JsonData && detected == DiagramDocumentMode.Swagger)
+            || (_documentMode == DiagramDocumentMode.Swagger && detected == DiagramDocumentMode.JsonData);
+        if (!isCompatible)
         {
             ErrorAlertRequested?.Invoke(
-                "Incompatible Diagram Format",
-                $"Cannot compare {Path.GetFileName(fullPath)} ({detected}) with the active {_documentMode} diagram.");
+                "Incompatible Document Format",
+                $"Cannot compare {Path.GetFileName(fullPath)} ({detected.DisplayName()}) with the active {_documentMode.DisplayName()} document.");
             return;
         }
 
@@ -217,9 +228,9 @@ public sealed partial class StudioViewModel
 
     public void StartCompareWithSavedOnDisk()
     {
-        if (!_hasActiveDocument || _documentMode is not (DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn))
+        if (!_hasActiveDocument || !_documentMode.SupportsCompareMode())
         {
-            ShowTransientStatus("Compare overlay is available for PlantUML and BPMN diagrams", isWarning: true);
+            ShowTransientStatus("Compare Mode is available for PlantUML, BPMN, SQL/DBML, OpenAPI, and JSON/YAML files", isWarning: true);
             return;
         }
         string diskContent;
@@ -268,9 +279,9 @@ public sealed partial class StudioViewModel
 
     public void OpenCompareSnapshotDialog()
     {
-        if (!_hasActiveDocument || _documentMode is not (DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn))
+        if (!_hasActiveDocument || !_documentMode.SupportsCompareMode())
         {
-            ShowTransientStatus("Compare overlay is available for PlantUML and BPMN diagrams", isWarning: true);
+            ShowTransientStatus("Compare Mode is available for PlantUML, BPMN, SQL/DBML, OpenAPI, and JSON/YAML files", isWarning: true);
             return;
         }
         OpenCompareSnapshotRequested?.Invoke();
@@ -279,11 +290,14 @@ public sealed partial class StudioViewModel
     public void StartCompareWithPastedSnapshot(string source, string label = "Pasted Snapshot")
     {
         var cleanLabel = string.IsNullOrWhiteSpace(label) ? "Pasted Snapshot" : label.Trim();
-        var detected = BpmnSupport.DetectMode(null, source);
-        if (detected != _documentMode)
+        if (!_documentMode.IsStructuredCompareMode())
         {
-            ErrorAlertRequested?.Invoke("Incompatible Diagram Format", $"Pasted diagram looks like {detected}, not {_documentMode}.");
-            return;
+            var detected = BpmnSupport.DetectMode(null, source);
+            if (detected != _documentMode)
+            {
+                ErrorAlertRequested?.Invoke("Incompatible Diagram Format", $"Pasted diagram looks like {detected.DisplayName()}, not {_documentMode.DisplayName()}.");
+                return;
+            }
         }
 
         EnterCompareMode(
@@ -297,9 +311,9 @@ public sealed partial class StudioViewModel
 
     public void CaptureSnapshotAndCompare()
     {
-        if (!_hasActiveDocument || _documentMode is not (DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn))
+        if (!_hasActiveDocument || !_documentMode.SupportsCompareMode())
         {
-            ShowTransientStatus("Compare overlay is available for PlantUML and BPMN diagrams", isWarning: true);
+            ShowTransientStatus("Compare Mode is available for PlantUML, BPMN, SQL/DBML, OpenAPI, and JSON/YAML files", isWarning: true);
             return;
         }
         var stamp = DateTime.Now.ToString("HH:mm:ss");
@@ -310,7 +324,7 @@ public sealed partial class StudioViewModel
             _sourceCode,
             _currentFilePath,
             _currentFilePath);
-        ShowTransientStatus("Captured current diagram as Base \u2014 edit to see live overlay diff");
+        ShowTransientStatus($"Captured current {_documentMode.DisplayName()} as Base \u2014 edit to see live diff");
     }
 
     public void SwapCompareSides()
@@ -334,6 +348,7 @@ public sealed partial class StudioViewModel
         _isCompareBlinkingBase = false;
         _compareErrorMessage = null;
         _compareReport = null;
+        _compareGeneratedMigrationSql = null;
         _comparePayloadJson = string.Empty;
         _compareLayoutDriftPx = 0;
         _selectedDiffItemId = null;
@@ -354,6 +369,7 @@ public sealed partial class StudioViewModel
         OnPropertyChanged(nameof(IsCompareBlinkingBase));
         OnPropertyChanged(nameof(CompareErrorMessage));
         OnPropertyChanged(nameof(CompareReport));
+        OnPropertyChanged(nameof(CompareGeneratedMigrationSql));
         OnPropertyChanged(nameof(ComparePayloadJson));
         OnPropertyChanged(nameof(SelectedDiffItemId));
     }
@@ -538,6 +554,30 @@ public sealed partial class StudioViewModel
                 if (debounceMs > 0) await Task.Delay(debounceMs, token);
                 if (token.IsCancellationRequested) return;
 
+                if (mode == DiagramDocumentMode.SqlDdl)
+                {
+                    var result = SqlSchemaDiffEngine.Diff(rawBaseSrc, rawTargetSrc);
+                    if (token.IsCancellationRequested) return;
+                    PublishStructuredCompareOnUi(rev, result.Report, result.MigrationSql);
+                    return;
+                }
+
+                if (mode == DiagramDocumentMode.Swagger)
+                {
+                    var report = OpenApiDiffEngine.Diff(rawBaseSrc, rawTargetSrc);
+                    if (token.IsCancellationRequested) return;
+                    PublishStructuredCompareOnUi(rev, report, null);
+                    return;
+                }
+
+                if (mode == DiagramDocumentMode.JsonData)
+                {
+                    var report = StructuredDataDiffEngine.Diff(rawBaseSrc, rawTargetSrc);
+                    if (token.IsCancellationRequested) return;
+                    PublishStructuredCompareOnUi(rev, report, null);
+                    return;
+                }
+
                 if (mode == DiagramDocumentMode.Bpmn)
                 {
                     var baseSrc = string.IsNullOrWhiteSpace(rawBaseSrc) ? EmptyCompareBpmnXml : rawBaseSrc;
@@ -676,6 +716,43 @@ public sealed partial class StudioViewModel
         });
     }
 
+    private void PublishStructuredCompareOnUi(ulong rev, DiagramDiffReport report, string? migrationSql)
+    {
+        Application.Current?.Dispatcher.Invoke(() =>
+        {
+            if (rev != _compareRevision) return;
+            _compareReport = report;
+            _compareGeneratedMigrationSql = migrationSql;
+            _compareCanToggleUnifiedPlantUml = false;
+            _comparePayloadJson = string.Empty;
+            _isCompareComputing = false;
+            OnPropertyChanged(nameof(CompareReport));
+            OnPropertyChanged(nameof(CompareGeneratedMigrationSql));
+            OnPropertyChanged(nameof(CompareCanToggleUnifiedPlantUml));
+            OnPropertyChanged(nameof(ComparePayloadJson));
+            OnPropertyChanged(nameof(IsCompareComputing));
+        });
+    }
+
+    public void OpenCompareMigrationSql()
+    {
+        if (string.IsNullOrWhiteSpace(_compareGeneratedMigrationSql))
+        {
+            ShowTransientStatus("No migration SQL generated for this compare session", isWarning: true);
+            return;
+        }
+        var sql = _compareGeneratedMigrationSql;
+        ExitCompareMode();
+        if (!ConfirmDiscardIfDirty()) return;
+        _sqlDdlSyntax = SqlSchemaSyntax.Sql;
+        _sqlDdlDialect = SqlDialect.PostgreSql;
+        _suggestedUntitledStem = "migration";
+        LoadFreshContent(sql, null, sql, dirty: true, preferredMode: DiagramDocumentMode.SqlDdl);
+        _isTextVisible = true;
+        OnPropertyChanged(nameof(IsTextVisible));
+        ShowTransientStatus("Opened generated ALTER TABLE migration SQL");
+    }
+
     private void PublishCompareEnvelopeOnUi(ulong rev, ComparePayloadEnvelope envelope, bool canToggleUnified)
     {
         var json = JsonSerializer.Serialize(envelope);
@@ -683,11 +760,13 @@ public sealed partial class StudioViewModel
         {
             if (rev != _compareRevision) return;
             _compareReport = envelope.DiffReport;
+            _compareGeneratedMigrationSql = null;
             _compareCanToggleUnifiedPlantUml = canToggleUnified;
             _comparePayloadJson = json;
             _comparePayloadRevision++;
             _isCompareComputing = false;
             OnPropertyChanged(nameof(CompareReport));
+            OnPropertyChanged(nameof(CompareGeneratedMigrationSql));
             OnPropertyChanged(nameof(CompareCanToggleUnifiedPlantUml));
             OnPropertyChanged(nameof(ComparePayloadJson));
             OnPropertyChanged(nameof(ComparePayloadRevision));

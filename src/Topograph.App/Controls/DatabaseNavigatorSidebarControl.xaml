@@ -111,8 +111,28 @@
                         </DockPanel>
                         <Button Style="{StaticResource BlueprintButtonStyle}"
                                 Padding="6,4"
+                                Margin="0,0,0,6"
                                 Content="Settings…"
                                 Click="OnOpenSettingsClick" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Button Grid.Column="0"
+                                    Style="{StaticResource BlueprintButtonStyle}"
+                                    Padding="5,4"
+                                    Content="ER Diagram"
+                                    ToolTip="Reverse-engineer selected PostgreSQL database into ER diagram"
+                                    Click="OnVisualizeDbAsErClick" />
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource BlueprintButtonStyle}"
+                                    Padding="5,4"
+                                    Content="Diff vs. SQL"
+                                    ToolTip="Diff active SQL/DBML file against live PostgreSQL database"
+                                    Click="OnDiffDbVsActiveSqlClick" />
+                        </Grid>
                     </StackPanel>
                 </Border>
 

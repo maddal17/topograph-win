@@ -911,6 +911,106 @@ internal static class UiSelfTestRunner
 
                 return $"Recents ({vm.RecentWorkspaces.Count}), Manual 02-plantuml.md ({manSvgCount} embed SVGs), Shortcuts ({shortcutsWin.DisplayedShortcutCount} 'Find'), Multi-window shared JVM OK";
             });
+
+            // 17. Extended Structured Compare (SQL, OpenAPI, JSON)
+            await RunSection("17. Extended Structured Compare (SQL, OpenAPI, JSON)", async () =>
+            {
+                // 1) SQL/DBML Schema Compare + Migration SQL
+                var sqlPath = Path.Combine(workspaceDir, "schema.sql");
+                if (!File.Exists(sqlPath))
+                {
+                    File.WriteAllText(sqlPath, "CREATE TABLE users (id uuid PRIMARY KEY, email varchar(255) NOT NULL, display_name text);\nCREATE TABLE orders (id uuid PRIMARY KEY, user_id uuid REFERENCES users(id));\n", Encoding.UTF8);
+                }
+                vm.OpenFile(sqlPath);
+                await PumpDispatcherAsync(100);
+                var baseSql = "CREATE TABLE users (id uuid PRIMARY KEY, email varchar(100) NOT NULL, legacy_col int);\n";
+                vm.StartCompareWithPastedSnapshot(baseSql, "Base SQL Snapshot");
+                await WaitUntilAsync(() => !vm.IsCompareComputing && vm.CompareReport is not null, TimeSpan.FromSeconds(10), "SQL structured compare");
+                await PumpDispatcherAsync(120);
+                AssertTrue(vm.CompareReport!.Strategy == CompareStrategy.SqlSchemaDiff, $"Expected SqlSchemaDiff, got {vm.CompareReport.Strategy}");
+                AssertTrue(window.StructuredCompareControlPanel.Visibility == Visibility.Visible, "StructuredCompareControl should be visible for SQL diff");
+                AssertTrue(window.ComparePreviewControl.Visibility == Visibility.Collapsed, "ComparePreviewControl should be collapsed for SQL diff");
+                AssertTrue(window.StructuredCompareControlPanel.DisplayedItemCount >= 1, "Expected >=1 SQL diff card");
+                var migSql = vm.CompareGeneratedMigrationSql ?? string.Empty;
+                AssertTrue(migSql.Contains("ALTER TABLE", StringComparison.OrdinalIgnoreCase) || migSql.Contains("CREATE TABLE", StringComparison.OrdinalIgnoreCase),
+                    "Generated migration SQL missing ALTER/CREATE statements");
+                vm.OpenCompareMigrationSql();
+                await PumpDispatcherAsync(100);
+                AssertTrue(vm.DocumentMode == DiagramDocumentMode.SqlDdl && !vm.IsCompareModeActive, "OpenCompareMigrationSql should exit compare and open SQL buffer");
+                AssertTrue(vm.SourceCode.Contains("Topograph SQL Schema Diff", StringComparison.Ordinal), "Migration SQL buffer content mismatch");
+
+                // 2) OpenAPI Contract Compare + Breaking Only toggle
+                var apiPath = Path.Combine(workspaceDir, "compare-api.yaml");
+                const string apiTarget = """
+                    openapi: 3.0.3
+                    info:
+                      title: Compare API
+                      version: 2.0.0
+                    paths:
+                      /items:
+                        get:
+                          responses:
+                            '200':
+                              description: OK
+                        post:
+                          responses:
+                            '201':
+                              description: Created
+                    """;
+                const string apiBase = """
+                    openapi: 3.0.3
+                    info:
+                      title: Compare API
+                      version: 1.0.0
+                    paths:
+                      /items:
+                        get:
+                          responses:
+                            '200':
+                              description: OK
+                        delete:
+                          responses:
+                            '204':
+                              description: Deleted
+                    """;
+                File.WriteAllText(apiPath, apiTarget, Encoding.UTF8);
+                vm.OpenFile(apiPath);
+                await PumpDispatcherAsync(100);
+                vm.StartCompareWithPastedSnapshot(apiBase, "OpenAPI v1");
+                await WaitUntilAsync(() => !vm.IsCompareComputing && vm.CompareReport is not null, TimeSpan.FromSeconds(10), "OpenAPI structured compare");
+                await PumpDispatcherAsync(120);
+                AssertTrue(vm.CompareReport!.Strategy == CompareStrategy.OpenApiDiff, $"Expected OpenApiDiff, got {vm.CompareReport.Strategy}");
+                int totalApiItems = window.StructuredCompareControlPanel.DisplayedItemCount;
+                AssertTrue(totalApiItems >= 2, $"Expected >=2 OpenAPI diff items (DELETE removed + POST added), got {totalApiItems}");
+                window.StructuredCompareControlPanel.BreakingOnlyFilter = true;
+                await PumpDispatcherAsync(60);
+                int breakingOnlyItems = window.StructuredCompareControlPanel.DisplayedItemCount;
+                AssertTrue(breakingOnlyItems >= 1 && breakingOnlyItems < totalApiItems,
+                    $"BreakingOnly filter did not narrow OpenAPI items ({breakingOnlyItems}/{totalApiItems})");
+                window.StructuredCompareControlPanel.BreakingOnlyFilter = false;
+                vm.ExitCompareMode();
+                await PumpDispatcherAsync(80);
+
+                // 3) JSON Data Compare + Search filter
+                var jsonPath = Path.Combine(workspaceDir, "config.json");
+                File.WriteAllText(jsonPath, "{\n  \"service\": \"topograph\",\n  \"retries\": 5,\n  \"timeoutMs\": 2000\n}\n", Encoding.UTF8);
+                vm.OpenFile(jsonPath);
+                await PumpDispatcherAsync(100);
+                vm.StartCompareWithPastedSnapshot("{\n  \"service\": \"topograph\",\n  \"retries\": 2\n}\n", "Config Base");
+                await WaitUntilAsync(() => !vm.IsCompareComputing && vm.CompareReport is not null, TimeSpan.FromSeconds(10), "JSON structured compare");
+                await PumpDispatcherAsync(120);
+                AssertTrue(vm.CompareReport!.Strategy == CompareStrategy.JsonDataDiff, $"Expected JsonDataDiff, got {vm.CompareReport.Strategy}");
+                int jsonItems = window.StructuredCompareControlPanel.DisplayedItemCount;
+                AssertTrue(jsonItems >= 2, $"Expected >=2 JSON diff items, got {jsonItems}");
+                window.StructuredCompareControlPanel.SearchFilter = "timeoutMs";
+                await PumpDispatcherAsync(60);
+                AssertTrue(window.StructuredCompareControlPanel.DisplayedItemCount == 1, $"Expected 1 JSON item matching 'timeoutMs', got {window.StructuredCompareControlPanel.DisplayedItemCount}");
+                window.StructuredCompareControlPanel.SearchFilter = string.Empty;
+                vm.ExitCompareMode();
+                await PumpDispatcherAsync(80);
+
+                return $"SQL diff + Migration SQL OK, OpenAPI diff ({breakingOnlyItems}/{totalApiItems} breaking) OK, JSON diff ({jsonItems} items) + search OK";
+            });
         }
         finally
         {

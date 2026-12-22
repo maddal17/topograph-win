@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     internal Controls.CodeEditorControl CodeEditorControlPanel => CodeEditor;
     internal Controls.PgWorkbenchResultsControl PgResultsControlPanel => PgResultsControl;
     internal Controls.ComparePreviewControl ComparePreviewControl => ComparePreview;
+    internal Controls.StructuredCompareControl StructuredCompareControlPanel => StructuredCompare;
     internal Controls.WelcomeStartControl WelcomeStartControl => WelcomeStart;
 
     public MainWindow(string? initialLaunchPath = null, StudioViewModel? viewModelOverride = null)
@@ -316,6 +317,7 @@ public partial class MainWindow : Window
         ComparePreview.CompareItemSelected += id => RunOnUi(() => _vm.SelectedDiffItemId = id);
         ComparePreview.CompareLensRequested += lens => RunOnUi(() => _vm.CompareLens = lens);
         ComparePreview.ZoomChangedFromViewport += z => RunOnUi(() => _vm.ZoomPercent = z);
+        StructuredCompare.Bind(_vm);
     }
 
     private void RegisterShortcuts()
@@ -426,7 +428,7 @@ public partial class MainWindow : Window
         bool isJsonData = _vm.DocumentMode == DiagramDocumentMode.JsonData;
         bool isDiagram = _vm.DocumentMode.IsDiagramFormat();
         bool isSqlConsole = isSqlDdl && _vm.SqlWorkbenchMode == SqlWorkbenchViewMode.Console && !_vm.IsCompareModeActive;
-        bool canCompareDiagram = _vm.DocumentMode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn;
+        bool canCompareDiagram = _vm.DocumentMode.SupportsCompareMode();
 
         SqlConsoleToolbar.Visibility = (hasDoc && isSqlDdl && !_vm.IsCompareModeActive) ? Visibility.Visible : Visibility.Collapsed;
         if (isSqlDdl)
@@ -677,19 +679,38 @@ public partial class MainWindow : Window
                 CompareBaseLabel.Text = $"BASE: {_vm.CompareBaseDescriptor?.Label ?? "None"}";
                 CompareTargetLabel.Text = $"TARGET: {_vm.CompareTargetDescriptor?.Label ?? "Active"}";
 
+                bool isStructuredCompare = _vm.CompareDocumentMode.IsStructuredCompareMode();
+                bool isCompareBpmn = _vm.CompareDocumentMode == DiagramDocumentMode.Bpmn;
+
                 SetToggleHighlight(LensDiffBtn, _vm.CompareLens == CompareLens.Diff);
                 SetToggleHighlight(LensOnionBtn, _vm.CompareLens == CompareLens.Onion);
                 SetToggleHighlight(LensSwipeBtn, _vm.CompareLens == CompareLens.Swipe);
                 SetToggleHighlight(LensSplitBtn, _vm.CompareLens == CompareLens.Split);
 
-                OnionControlsPanel.Visibility = _vm.CompareLens == CompareLens.Onion ? Visibility.Visible : Visibility.Collapsed;
-                DiffControlsPanel.Visibility = _vm.CompareLens == CompareLens.Diff ? Visibility.Visible : Visibility.Collapsed;
-                bool isCompareBpmn = _vm.CompareDocumentMode == DiagramDocumentMode.Bpmn;
-                bool showOverlayAlign = isCompareBpmn || !_vm.ComparePreferUnifiedPlantUml || _vm.CompareReport?.Strategy == CompareStrategy.PlantUmlSvgOverlay;
+                LensDiffBtn.Visibility = isStructuredCompare ? Visibility.Collapsed : Visibility.Visible;
+                LensOnionBtn.Visibility = isStructuredCompare ? Visibility.Collapsed : Visibility.Visible;
+                LensSwipeBtn.Visibility = isStructuredCompare ? Visibility.Collapsed : Visibility.Visible;
+                LensSplitBtn.Visibility = isStructuredCompare ? Visibility.Collapsed : Visibility.Visible;
+
+                OnionControlsPanel.Visibility = (!isStructuredCompare && _vm.CompareLens == CompareLens.Onion) ? Visibility.Visible : Visibility.Collapsed;
+                DiffControlsPanel.Visibility = (!isStructuredCompare && _vm.CompareLens == CompareLens.Diff) ? Visibility.Visible : Visibility.Collapsed;
+                bool showOverlayAlign = !isStructuredCompare && (isCompareBpmn || !_vm.ComparePreferUnifiedPlantUml || _vm.CompareReport?.Strategy == CompareStrategy.PlantUmlSvgOverlay);
                 OverlayAlignControlsPanel.Visibility = showOverlayAlign ? Visibility.Visible : Visibility.Collapsed;
-                TogglePlantUmlStrategyBtn.Visibility = (!isCompareBpmn && _vm.CompareCanToggleUnifiedPlantUml) ? Visibility.Visible : Visibility.Collapsed;
+                TogglePlantUmlStrategyBtn.Visibility = (!isStructuredCompare && !isCompareBpmn && _vm.CompareCanToggleUnifiedPlantUml) ? Visibility.Visible : Visibility.Collapsed;
                 TogglePlantUmlStrategyBtn.Content = _vm.ComparePreferUnifiedPlantUml ? "Unified" : "SVG Overlay";
                 BlinkBaseBtn.Content = _vm.IsCompareBlinkingBase ? "Base ON" : "Blink";
+
+                if (isStructuredCompare)
+                {
+                    ComparePreview.Visibility = Visibility.Collapsed;
+                    StructuredCompare.Visibility = Visibility.Visible;
+                    StructuredCompare.Rebuild();
+                }
+                else
+                {
+                    StructuredCompare.Visibility = Visibility.Collapsed;
+                    ComparePreview.Visibility = Visibility.Visible;
+                }
 
                 if (Math.Abs(OnionOpacitySlider.Value - _vm.CompareOnionOpacity) > 0.01)
                     OnionOpacitySlider.Value = _vm.CompareOnionOpacity;
@@ -697,7 +718,9 @@ public partial class MainWindow : Window
                     ContextOpacitySlider.Value = _vm.CompareContextOpacity;
                 CompareAutoAlignCheck.IsChecked = _vm.CompareAutoAlign;
 
-                ComparePreview.UpdateState(
+                if (!isStructuredCompare)
+                {
+                    ComparePreview.UpdateState(
                     _vm.ComparePayloadJson,
                     _vm.ComparePayloadRevision,
                     _vm.CompareSessionNonce,
@@ -716,6 +739,7 @@ public partial class MainWindow : Window
                     _vm.CanvasBackdrop,
                     _vm.ZoomPercent,
                     _vm.ZoomFitNonce);
+                }
             }
             else if (isBpmn)
             {
@@ -1458,6 +1482,14 @@ public partial class MainWindow : Window
         var pasteItem = new MenuItem { Header = "Compare with Pasted Code\u2026" };
         pasteItem.Click += (_, _) => _vm.OpenCompareSnapshotDialog();
         menu.Items.Add(pasteItem);
+
+        if (_vm.DocumentMode == DiagramDocumentMode.SqlDdl)
+        {
+            menu.Items.Add(new Separator());
+            var pgDiffItem = new MenuItem { Header = "Diff vs. Live PostgreSQL DB" };
+            pgDiffItem.Click += async (_, _) => await _vm.DiffActiveSqlAgainstPgDatabaseAsync();
+            menu.Items.Add(pgDiffItem);
+        }
 
         var snapItem = new MenuItem { Header = "Capture Snapshot as Base" };
         snapItem.Click += (_, _) => _vm.CaptureSnapshotAndCompare();

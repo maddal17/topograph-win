@@ -542,24 +542,30 @@ public partial class FolderSidebarControl : UserControl
         }
         else
         {
-            if (_vm is not null && node.IsDiagramFile
-                && _vm.ActiveDocumentIdentity != node.Id
-                && ((node.IsBpmnFile && _vm.DocumentMode == DiagramDocumentMode.Bpmn)
-                    || (node.IsPlantUmlFile && _vm.DocumentMode == DiagramDocumentMode.PlantUML)))
+            if (_vm is not null)
             {
-                var compareItem = new MenuItem { Header = "Compare with Active Diagram" };
-                compareItem.Click += (_, _) => _vm?.StartCompareWithFile(node.FullPath);
-                menu.Items.Add(compareItem);
-                menu.Items.Add(new Separator());
-            }
-            if (_vm is not null && _vm.IsGitRepository && node.IsDiagramFile
-                && _vm.GitSnapshot.RepoRootPath is { } repoRoot
-                && GitService.RelativePath(node.FullPath, repoRoot) is not null)
-            {
-                var headItem = new MenuItem { Header = "Compare with Git HEAD" };
-                headItem.Click += (_, _) => _vm?.CompareFileWithGitHead(node.FullPath);
-                menu.Items.Add(headItem);
-                menu.Items.Add(new Separator());
+                var nodeMode = BpmnSupport.DetectMode(node.FullPath, string.Empty);
+                bool isCompatibleWithActive = _vm.DocumentMode.SupportsCompareMode()
+                    && _vm.ActiveDocumentIdentity != node.Id
+                    && (nodeMode == _vm.DocumentMode
+                        || (_vm.DocumentMode == DiagramDocumentMode.Swagger && nodeMode == DiagramDocumentMode.JsonData)
+                        || (_vm.DocumentMode == DiagramDocumentMode.JsonData && nodeMode == DiagramDocumentMode.Swagger));
+                if (isCompatibleWithActive)
+                {
+                    var compareItem = new MenuItem { Header = "Compare with Active Document" };
+                    compareItem.Click += (_, _) => _vm?.StartCompareWithFile(node.FullPath);
+                    menu.Items.Add(compareItem);
+                    menu.Items.Add(new Separator());
+                }
+                if (_vm.IsGitRepository && (node.IsDiagramFile || nodeMode.SupportsCompareMode())
+                    && _vm.GitSnapshot.RepoRootPath is { } repoRoot
+                    && GitService.RelativePath(node.FullPath, repoRoot) is not null)
+                {
+                    var headItem = new MenuItem { Header = "Compare with Git HEAD" };
+                    headItem.Click += (_, _) => _vm?.CompareFileWithGitHead(node.FullPath);
+                    menu.Items.Add(headItem);
+                    menu.Items.Add(new Separator());
+                }
             }
             if (node.IsPlantUmlFile)
             {

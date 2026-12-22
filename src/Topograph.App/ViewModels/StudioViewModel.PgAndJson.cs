@@ -617,6 +617,116 @@ public sealed partial class StudioViewModel
 
     public void DismissPgResultsDrawer() => IsPgResultsDrawerVisible = false;
 
+    public async Task VisualizePgSchemaAsErAsync(string database, string? schema = null)
+    {
+        var db = (database ?? string.Empty).Trim();
+        if (db.Length == 0) return;
+        PgSelectedDatabase = db;
+
+        var (ok, catalog, err) = await PgDockerRunner.IntrospectDatabaseAsync(db, _pgDockerConfig).ConfigureAwait(false);
+        Application.Current?.Dispatcher.Invoke(() =>
+        {
+            if (!ok || catalog is null)
+            {
+                ShowTransientStatus($"ER reverse-engineer failed ({db}): {err}", isWarning: true);
+                return;
+            }
+            PgActiveCatalog = catalog;
+            var ddl = SqlSchemaDiffEngine.GenerateDdl(catalog, schema);
+            var stem = !string.IsNullOrEmpty(schema) ? $"{db}-{schema}-er" : $"{db}-er";
+            _sqlDdlSyntax = SqlSchemaSyntax.Sql;
+            _sqlDdlDialect = SqlDialect.PostgreSql;
+            _sqlWorkbenchMode = SqlWorkbenchViewMode.ErDiagram;
+            _suggestedUntitledStem = stem;
+            LoadFreshContent(ddl, null, ddl, dirty: true, preferredMode: DiagramDocumentMode.SqlDdl);
+            OnPropertyChanged(nameof(SqlWorkbenchMode));
+            _isDiagramVisible = true;
+            _isTextVisible = true;
+            OnPropertyChanged(nameof(IsDiagramVisible));
+            OnPropertyChanged(nameof(IsTextVisible));
+            ShowTransientStatus(!string.IsNullOrEmpty(schema)
+                ? $"Reverse-engineered {db}.{schema} into ER Diagram"
+                : $"Reverse-engineered {db} ({catalog.TableCount} tables) into ER Diagram");
+        });
+    }
+
+    public async Task DiffActiveSqlAgainstPgDatabaseAsync(string? database = null, string? schema = null)
+    {
+        if (_documentMode != DiagramDocumentMode.SqlDdl)
+        {
+            ShowTransientStatus("Open a SQL or DBML file to diff against a live PostgreSQL database", isWarning: true);
+            return;
+        }
+        var db = string.IsNullOrWhiteSpace(database) ? _pgSelectedDatabase : database.Trim();
+        if (string.IsNullOrWhiteSpace(db))
+        {
+            ShowTransientStatus("Select a PostgreSQL database first", isWarning: true);
+            return;
+        }
+        PgSelectedDatabase = db;
+        var targetSrc = _sourceCode;
+        var targetPath = _currentFilePath;
+        var targetDesc = ActiveSideDescriptor();
+        var baseLabel = !string.IsNullOrEmpty(schema) ? $"PG: {db}.{schema}" : $"PG: {db}";
+
+        ShowTransientStatus($"Introspecting live {baseLabel} for schema diff\u2026");
+        var (ok, catalog, err) = await PgDockerRunner.IntrospectDatabaseAsync(db, _pgDockerConfig).ConfigureAwait(false);
+        Application.Current?.Dispatcher.Invoke(() =>
+        {
+            if (!ok || catalog is null)
+            {
+                ShowTransientStatus($"Schema diff failed ({db}): {err}", isWarning: true);
+                return;
+            }
+            PgActiveCatalog = catalog;
+            var baseDdl = SqlSchemaDiffEngine.GenerateDdl(catalog, schema);
+            EnterCompareMode(
+                new CompareSideDescriptor(CompareSourceKind.CapturedSnapshot, baseLabel),
+                targetDesc,
+                baseDdl,
+                targetSrc,
+                null,
+                targetPath,
+                DiagramDocumentMode.SqlDdl);
+        });
+    }
+
+    public async Task DiffEfProfileAgainstPgDatabaseAsync(PgLocalMigrationProfile profile)
+    {
+        PgSelectedDatabase = profile.Database;
+        string targetDdl;
+        try
+        {
+            targetDdl = EfMigrationExtractor.Extract(profile.ExpandedSourcePath, idempotent: true).Sql;
+        }
+        catch (Exception ex)
+        {
+            ErrorAlertRequested?.Invoke("Migration Extraction Failed", ex.Message);
+            return;
+        }
+
+        ShowTransientStatus($"Diffing {profile.Name} vs. live PG '{profile.Database}'\u2026");
+        var (ok, catalog, err) = await PgDockerRunner.IntrospectDatabaseAsync(profile.Database, _pgDockerConfig).ConfigureAwait(false);
+        Application.Current?.Dispatcher.Invoke(() =>
+        {
+            if (!ok || catalog is null)
+            {
+                ShowTransientStatus($"Live PG diff failed ({profile.Database}): {err}", isWarning: true);
+                return;
+            }
+            PgActiveCatalog = catalog;
+            var baseDdl = SqlSchemaDiffEngine.GenerateDdl(catalog);
+            EnterCompareMode(
+                new CompareSideDescriptor(CompareSourceKind.CapturedSnapshot, $"PG: {profile.Database}"),
+                new CompareSideDescriptor(CompareSourceKind.CapturedSnapshot, $"EF: {profile.Name}"),
+                baseDdl,
+                targetDdl,
+                null,
+                profile.ExpandedSourcePath,
+                DiagramDocumentMode.SqlDdl);
+        });
+    }
+
     public void JumpToLine(int line)
     {
         JumpToLineRequested?.Invoke(Math.Max(1, line));

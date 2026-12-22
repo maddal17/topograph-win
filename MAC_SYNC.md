@@ -25,7 +25,7 @@
 - [x] `d775b45` (2026-12-23) — Add PG Docker Workbench, EF Core migrations extractor, JSON/HTTP viewer, and streamlined Start screen *(Iteration 2: 22/22 xUnit, 15/15 `--self-test-ui`, CLI `validate` JSON/HTTP & `extract-ddl` validated, graceful Docker-absent handling)*
 - [x] `0c99006` (2026-12-23) — Phase 1: Editor find/replace, workspace search, embedded PlantUML in Markdown, unified menus, and PicoWeb lifecycle *(Iteration 3: 25/25 xUnit, 16/16 `--self-test-ui`, CLI `validate` embed.md, live PicoWeb sync shutdown verified)*
 - [x] `fc66587` (2026-12-23) — Phase 2: Multi-window sessions, recent workspaces, in-app Manual, and keyboard shortcuts cheat sheet *(Iteration 4: 27/27 xUnit, 17/17 `--self-test-ui`, CLI `validate 02-plantuml.md`, 10 manual files bundled)*
-- [ ] `75188a5` (2026-12-23) — Phase 3: Extended structured compare (SQL/DBML, OpenAPI, JSON/YAML) and live PG schema diff
+- [x] `75188a5` (2026-12-23) — Phase 3: Extended structured compare (SQL/DBML, OpenAPI, JSON/YAML) and live PG schema diff *(Iteration 5: 29/29 xUnit, 18/18 `--self-test-ui`, CLI `validate` SQL/JSON)*
 - [ ] `8ab7a13` (2026-12-23) — Add Markdown editor formatting toolbar, Edit submenu, and formatter engine
 - [ ] `c4307e0` (2026-12-23) — Phase 4: Command Palette, Workspace Design-Code Linting, CLI directory validation, and Manual sync
 - [ ] `954420a` (2026-12-23) — Iteration 1: Fix Compare Snapshot sheet, shortcut conflicts, native Cmd+W tab close, CRLF formatter bug, and edge cases
