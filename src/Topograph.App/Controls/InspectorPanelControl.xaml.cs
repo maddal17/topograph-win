@@ -42,10 +42,19 @@ public partial class InspectorPanelControl : UserControl
                 or nameof(StudioViewModel.SwaggerEndpointCount)
                 or nameof(StudioViewModel.SwaggerSpecTitle))
             {
-                RefreshUI();
+                RunOnUi(RefreshUI);
             }
         };
         RefreshUI();
+    }
+
+    private void RunOnUi(Action action)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (Dispatcher.CheckAccess())
+            action();
+        else
+            Dispatcher.BeginInvoke(action);
     }
 
     private void RefreshUI()

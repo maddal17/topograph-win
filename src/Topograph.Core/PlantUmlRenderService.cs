@@ -75,6 +75,7 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
     private readonly HttpClient _httpClient;
     private Process? _serverProcess;
     private int? _serverPort;
+    private int _disposed;
 
     private sealed record RuntimePaths(string JavaPath, string JarPath, string? DotPath);
 
@@ -93,6 +94,7 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
 
     public async Task ShutdownAsync()
     {
+        if (Volatile.Read(ref _disposed) != 0) return;
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -106,7 +108,16 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await ShutdownAsync().ConfigureAwait(false);
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await TerminateServerAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _gate.Release();
+        }
         _httpClient.Dispose();
         _gate.Dispose();
     }

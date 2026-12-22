@@ -21,6 +21,7 @@ public partial class ComparePreviewControl : UserControl
     private bool _lastBlinkBase;
     private int _lastZoom = 100;
     private CanvasBackdrop _lastBackdrop = CanvasBackdrop.Grid;
+    private bool _hasInitializedNonces;
     private Guid _lastZoomFitNonce;
     private Guid _lastFocusNonce;
 
@@ -130,6 +131,13 @@ public partial class ComparePreviewControl : UserControl
             _lastBackdrop = backdrop;
             _pendingBackdrop = backdrop;
             ApplyBackdrop(backdrop);
+        }
+
+        if (!_hasInitializedNonces)
+        {
+            _hasInitializedNonces = true;
+            _lastZoomFitNonce = zoomFitNonce;
+            _lastFocusNonce = focusNonce;
         }
 
         bool sessionChanged = _lastSessionNonce != sessionNonce;

@@ -1,0 +1,32 @@
+# Mac Upstream Sync Tracker
+
+- **Read-only upstream reference:** https://github.com/maddal17/topograph
+  - Never modify, commit, or push to `maddal17/topograph` from Windows.
+  - All Windows work lives exclusively in `maddal17/topograph-win`.
+- **Current synced Windows baseline:** `035b639` (plus Windows parity for `c411c4d`).
+- **Last upstream check:** 2026-12-23 (`HEAD` at `41c65da`).
+
+## Phase 0 — Hardening & Rigorous Testing Harness (DONE)
+
+- [x] Fix first-call nonce race (`_hasInitializedNonces`) in all 6 WebView2 controls
+- [x] Harden cross-thread `Dispatcher` marshaling & shutdown safety (`RunOnUi`, deferred `Close()`)
+- [x] Add live WPF + WebView2 `--self-test-ui` harness (12 functional areas, live log, isolated temp workspace)
+- [x] Expand `Topograph.Core.Tests` with `TopographCliAndEdgeCaseTests.cs` (**19/19 passed**)
+- [x] Real bugs caught & fixed:
+  - `CompareSnapshotWindow.xaml.cs`: guard `Clipboard.ContainsText()`/`GetText()` against `COMException` (`CLIPBRD_E_CANT_OPEN`)
+  - `MainWindow.xaml.cs`: defer follow-up `Close()` via `Dispatcher.BeginInvoke` inside `OnClosing`
+  - `PlantUmlRenderService.cs`: make `DisposeAsync()`/`ShutdownAsync()` idempotent (`Interlocked`)
+  - `resources/swagger/swagger.html`: strip version/OAS badges from YAML title & read `activeUI.specSelectors.specJson().toJS()` for YAML endpoint count
+- [x] Verified: **19/19 xUnit**, Release build **0 errors**, CLI smoke checks **exit 0**, `--self-test-ui` **13/13 passed** in 27.4s (0 unhandled exceptions, 0 leftover `java.exe`)
+
+## Pending Mac Commits (`035b639..41c65da`)
+
+- [ ] `1486a49` (2026-12-20) — Add SQL DDL / DBML Visual Schema Designer and Whiteboard Format Inspector updates
+- [ ] `d775b45` (2026-12-23) — Add PG Docker Workbench, EF Core migrations extractor, JSON/HTTP viewer, and streamlined Start screen
+- [ ] `0c99006` (2026-12-23) — Phase 1: Editor find/replace, workspace search, embedded PlantUML in Markdown, unified menus, and PicoWeb lifecycle
+- [ ] `fc66587` (2026-12-23) — Phase 2: Multi-window sessions, recent workspaces, in-app Manual, and keyboard shortcuts cheat sheet
+- [ ] `75188a5` (2026-12-23) — Phase 3: Extended structured compare (SQL/DBML, OpenAPI, JSON/YAML) and live PG schema diff
+- [ ] `8ab7a13` (2026-12-23) — Add Markdown editor formatting toolbar, Edit submenu, and formatter engine
+- [ ] `c4307e0` (2026-12-23) — Phase 4: Command Palette, Workspace Design-Code Linting, CLI directory validation, and Manual sync
+- [ ] `954420a` (2026-12-23) — Iteration 1: Fix Compare Snapshot sheet, shortcut conflicts, native Cmd+W tab close, CRLF formatter bug, and edge cases
+- [ ] `41c65da` (2026-12-23) — Iteration 2: Smart editor ergonomics, Markdown Outline inspector, and Markdown PDF/HTML export

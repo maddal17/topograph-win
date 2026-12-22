@@ -21,13 +21,20 @@ public partial class CompareSnapshotWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         WindowsChromeHelper.ApplyTitleBarTheme(this, _vm.AppearanceTheme);
-        if (Clipboard.ContainsText())
+        try
         {
-            var clip = Clipboard.GetText();
-            if (!string.IsNullOrWhiteSpace(clip) && BpmnSupport.DetectMode(null, clip) == _vm.DocumentMode)
+            if (Clipboard.ContainsText())
             {
-                SourceBox.Text = clip;
+                var clip = Clipboard.GetText();
+                if (!string.IsNullOrWhiteSpace(clip) && BpmnSupport.DetectMode(null, clip) == _vm.DocumentMode)
+                {
+                    SourceBox.Text = clip;
+                }
             }
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // Clipboard temporarily locked by another process
         }
         UpdateValidation();
         SourceBox.Focus();
@@ -35,8 +42,15 @@ public partial class CompareSnapshotWindow : Window
 
     private void OnPasteClipboardClick(object sender, RoutedEventArgs e)
     {
-        if (Clipboard.ContainsText())
-            SourceBox.Text = Clipboard.GetText();
+        try
+        {
+            if (Clipboard.ContainsText())
+                SourceBox.Text = Clipboard.GetText();
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            // Clipboard temporarily locked by another process
+        }
     }
 
     private void OnUseActiveCodeClick(object sender, RoutedEventArgs e)

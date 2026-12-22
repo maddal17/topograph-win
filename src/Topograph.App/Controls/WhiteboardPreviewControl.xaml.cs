@@ -19,6 +19,7 @@ public partial class WhiteboardPreviewControl : UserControl, IWhiteboardCanvasBr
     private int _lastZoom = 100;
     private CanvasBackdrop _lastBackdrop = CanvasBackdrop.Grid;
     private bool _lastSnapToGrid = true;
+    private bool _hasInitializedNonces;
     private Guid _lastZoomFitNonce;
     private Guid _lastReloadNonce;
 
@@ -108,6 +109,13 @@ public partial class WhiteboardPreviewControl : UserControl, IWhiteboardCanvasBr
             _lastSnapToGrid = snapToGrid;
             _pendingSnapToGrid = snapToGrid;
             ApplySnapToGrid(snapToGrid);
+        }
+
+        if (!_hasInitializedNonces)
+        {
+            _hasInitializedNonces = true;
+            _lastZoomFitNonce = zoomFitNonce;
+            _lastReloadNonce = reloadNonce;
         }
 
         if (_lastReloadNonce != reloadNonce)

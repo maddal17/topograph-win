@@ -22,7 +22,7 @@ public partial class GitSidebarControl : UserControl
     public void Bind(StudioViewModel viewModel)
     {
         _vm = viewModel;
-        _vm.GitStateChanged += RefreshUI;
+        _vm.GitStateChanged += () => RunOnUi(RefreshUI);
         _vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(StudioViewModel.CurrentFilePath)
@@ -34,10 +34,19 @@ public partial class GitSidebarControl : UserControl
                 or nameof(StudioViewModel.GitLastErrorMessage)
                 or nameof(StudioViewModel.GitCommitMessage))
             {
-                RefreshUI();
+                RunOnUi(RefreshUI);
             }
         };
         RefreshUI();
+    }
+
+    private void RunOnUi(Action action)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (Dispatcher.CheckAccess())
+            action();
+        else
+            Dispatcher.BeginInvoke(action);
     }
 
     public void RefreshUI()

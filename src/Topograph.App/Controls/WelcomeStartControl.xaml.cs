@@ -19,17 +19,26 @@ public partial class WelcomeStartControl : UserControl
     public void Bind(StudioViewModel viewModel)
     {
         _vm = viewModel;
-        _vm.Templates.CollectionChanged += (_, _) => RefreshUI();
+        _vm.Templates.CollectionChanged += (_, _) => RunOnUi(RefreshUI);
         _vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(StudioViewModel.WorkspaceFolderPath)
                 or nameof(StudioViewModel.HasActiveDocument)
                 or nameof(StudioViewModel.AppearanceTheme))
             {
-                RefreshUI();
+                RunOnUi(RefreshUI);
             }
         };
         RefreshUI();
+    }
+
+    private void RunOnUi(Action action)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (Dispatcher.CheckAccess())
+            action();
+        else
+            Dispatcher.BeginInvoke(action);
     }
 
     public void RefreshUI()

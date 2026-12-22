@@ -19,14 +19,27 @@ public partial class MainWindow : Window
     private bool _hasRestoredWindowBounds;
     private bool _hasInitializedSplitWidths;
     private bool _isSyncingUi;
+    private bool _isDisposing;
+    private bool _hasDisposed;
 
-    public MainWindow(string? initialLaunchPath = null)
+    internal StudioViewModel ViewModel => _vm;
+    internal bool SuppressDirtyClosePrompt { get; set; }
+    internal bool SuppressModalDialogs { get; set; }
+    internal Controls.DiagramPreviewControl PlantUmlPreviewControl => PlantUmlPreview;
+    internal Controls.BpmnPreviewControl BpmnPreviewControl => BpmnPreview;
+    internal Controls.WhiteboardPreviewControl WhiteboardPreviewControl => WhiteboardPreview;
+    internal Controls.MarkdownPreviewControl MarkdownPreviewControl => MarkdownPreview;
+    internal Controls.SwaggerPreviewControl SwaggerPreviewControl => SwaggerPreview;
+    internal Controls.ComparePreviewControl ComparePreviewControl => ComparePreview;
+    internal Controls.WelcomeStartControl WelcomeStartControl => WelcomeStart;
+
+    public MainWindow(string? initialLaunchPath = null, StudioViewModel? viewModelOverride = null)
     {
         _initialLaunchPath = initialLaunchPath;
         _isSyncingUi = true;
         InitializeComponent();
         _isSyncingUi = false;
-        _vm = new StudioViewModel();
+        _vm = viewModelOverride ?? new StudioViewModel();
 
         RestoreSavedWindowBounds();
         WireViewModel();
@@ -108,31 +121,58 @@ public partial class MainWindow : Window
         SyncAllUI();
     }
 
+    private void RunOnUi(Action action)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (Dispatcher.CheckAccess())
+            action();
+        else
+            Dispatcher.BeginInvoke(action);
+    }
+
     private async void OnClosing(object? sender, CancelEventArgs e)
     {
-        if (!_vm.ConfirmDiscardIfDirty())
+        if (_hasDisposed) return;
+
+        if (!SuppressDirtyClosePrompt && !_vm.ConfirmDiscardIfDirty())
         {
             e.Cancel = true;
             return;
         }
+
         PersistCurrentWindowBounds();
-        await _vm.DisposeAsync();
+        if (_isDisposing)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        e.Cancel = true;
+        _isDisposing = true;
+        try
+        {
+            await _vm.DisposeAsync();
+        }
+        catch { }
+        _hasDisposed = true;
+        _isDisposing = false;
+        _ = Dispatcher.BeginInvoke(Close);
     }
 
     private void WireViewModel()
     {
-        _vm.PropertyChanged += (_, _) => Dispatcher.Invoke(SyncAllUI);
-        _vm.GitStateChanged += () => Dispatcher.Invoke(SyncAllUI);
-        _vm.ActiveFileBreadcrumbs.CollectionChanged += (_, _) => Dispatcher.Invoke(RebuildBreadcrumbs);
-        _vm.JumpToLineRequested += line => Dispatcher.Invoke(() => CodeEditor.ScrollToLine(line));
-        _vm.OpenExportSheetRequested += () => Dispatcher.Invoke(() => new ExportJpegWindow(_vm) { Owner = this }.ShowDialog());
-        _vm.OpenTemplateManagerRequested += id => Dispatcher.Invoke(() => new TemplateManagerWindow(_vm, id) { Owner = this }.ShowDialog());
-        _vm.OpenQuickOpenRequested += () => Dispatcher.Invoke(() => new QuickOpenWindow(_vm) { Owner = this }.ShowDialog());
-        _vm.OpenSettingsRequested += () => Dispatcher.Invoke(() => new SettingsWindow(_vm) { Owner = this }.ShowDialog());
-        _vm.OpenCompareSnapshotRequested += () => Dispatcher.Invoke(() => new CompareSnapshotWindow(_vm) { Owner = this }.ShowDialog());
-        _vm.ThemeChanged += theme => Dispatcher.Invoke(() => ApplyTheme(theme));
+        _vm.PropertyChanged += (_, _) => RunOnUi(SyncAllUI);
+        _vm.GitStateChanged += () => RunOnUi(SyncAllUI);
+        _vm.ActiveFileBreadcrumbs.CollectionChanged += (_, _) => RunOnUi(RebuildBreadcrumbs);
+        _vm.JumpToLineRequested += line => RunOnUi(() => CodeEditor.ScrollToLine(line));
+        _vm.OpenExportSheetRequested += () => RunOnUi(() => new ExportJpegWindow(_vm) { Owner = this }.ShowDialog());
+        _vm.OpenTemplateManagerRequested += id => RunOnUi(() => new TemplateManagerWindow(_vm, id) { Owner = this }.ShowDialog());
+        _vm.OpenQuickOpenRequested += () => RunOnUi(() => new QuickOpenWindow(_vm) { Owner = this }.ShowDialog());
+        _vm.OpenSettingsRequested += () => RunOnUi(() => new SettingsWindow(_vm) { Owner = this }.ShowDialog());
+        _vm.OpenCompareSnapshotRequested += () => RunOnUi(() => new CompareSnapshotWindow(_vm) { Owner = this }.ShowDialog());
+        _vm.ThemeChanged += theme => RunOnUi(() => ApplyTheme(theme));
 
-        _vm.CopyImageToClipboardRequested += jpegBytes => Dispatcher.Invoke(() =>
+        _vm.CopyImageToClipboardRequested += jpegBytes => RunOnUi(() =>
         {
             using var ms = new MemoryStream(jpegBytes);
             var decoder = new JpegBitmapDecoder(ms, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -142,11 +182,15 @@ public partial class MainWindow : Window
             }
         });
 
-        _vm.ErrorAlertRequested += (title, msg) => Dispatcher.Invoke(() =>
-            MessageBox.Show(this, msg, title, MessageBoxButton.OK, MessageBoxImage.Warning));
+        _vm.ErrorAlertRequested += (title, msg) => RunOnUi(() =>
+        {
+            if (SuppressModalDialogs) return;
+            MessageBox.Show(this, msg, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        });
 
         _vm.SaveBeforeDiscardRequested += (title, msg) =>
         {
+            if (SuppressModalDialogs) return false;
             var res = MessageBox.Show(this, $"{title}\n\n{msg}", "Topograph", MessageBoxButton.YesNoCancel, MessageBoxImage.Question);
             return res switch
             {
@@ -158,12 +202,14 @@ public partial class MainWindow : Window
 
         _vm.PromptTextRequested += (title, message) =>
         {
+            if (SuppressModalDialogs) return null;
             var dlg = new TextPromptDialog(title, message, _vm.AppearanceTheme) { Owner = this };
             return dlg.ShowDialog() == true ? dlg.EnteredText : null;
         };
 
         _vm.ConfirmActionRequested += (title, message) =>
         {
+            if (SuppressModalDialogs) return true;
             var res = MessageBox.Show(this, message, title, MessageBoxButton.OKCancel, MessageBoxImage.Warning);
             return res == MessageBoxResult.OK;
         };
@@ -189,12 +235,12 @@ public partial class MainWindow : Window
         PlantUmlPreview.ExportJpegRequested += () => _vm.OpenExportJpegSheet();
         PlantUmlPreview.ZoomChangedFromViewport += z => _vm.ZoomPercent = z;
 
-        MarkdownPreview.Rendered += (ms, words) => Dispatcher.Invoke(() => _vm.HandleMarkdownRendered(ms, words));
-        MarkdownPreview.ZoomChangedFromViewport += z => Dispatcher.Invoke(() => _vm.ZoomPercent = z);
+        MarkdownPreview.Rendered += (ms, words) => RunOnUi(() => _vm.HandleMarkdownRendered(ms, words));
+        MarkdownPreview.ZoomChangedFromViewport += z => RunOnUi(() => _vm.ZoomPercent = z);
 
-        SwaggerPreview.Rendered += (ms, ep, title) => Dispatcher.Invoke(() => _vm.HandleSwaggerRendered(ms, ep, title));
-        SwaggerPreview.ErrorOccurred += (line, msg) => Dispatcher.Invoke(() => _vm.HandleSwaggerError(line, msg));
-        SwaggerPreview.ZoomChangedFromViewport += z => Dispatcher.Invoke(() => _vm.ZoomPercent = z);
+        SwaggerPreview.Rendered += (ms, ep, title) => RunOnUi(() => _vm.HandleSwaggerRendered(ms, ep, title));
+        SwaggerPreview.ErrorOccurred += (line, msg) => RunOnUi(() => _vm.HandleSwaggerError(line, msg));
+        SwaggerPreview.ZoomChangedFromViewport += z => RunOnUi(() => _vm.ZoomPercent = z);
 
         BpmnPreview.XmlChangedFromCanvas += (xml, w, h, count) => _vm.UpdateCodeFromBpmnCanvas(xml, w, h, count);
         BpmnPreview.Rendered += (w, h, ms, zp, count) => _vm.HandleBpmnRendered(w, h, ms, zp, count);
@@ -216,11 +262,11 @@ public partial class MainWindow : Window
         WhiteboardPreview.ImportError += err => _vm.HandleWhiteboardImportError(err);
         WhiteboardPreview.ZoomChangedFromViewport += z => _vm.ZoomPercent = z;
 
-        ComparePreview.CompareReady += (strategy, drift) => Dispatcher.Invoke(() => _vm.HandleCompareReady(strategy, drift));
-        ComparePreview.CompareError += msg => Dispatcher.Invoke(() => _vm.HandleCompareError(msg));
-        ComparePreview.CompareItemSelected += id => Dispatcher.Invoke(() => _vm.SelectedDiffItemId = id);
-        ComparePreview.CompareLensRequested += lens => Dispatcher.Invoke(() => _vm.CompareLens = lens);
-        ComparePreview.ZoomChangedFromViewport += z => Dispatcher.Invoke(() => _vm.ZoomPercent = z);
+        ComparePreview.CompareReady += (strategy, drift) => RunOnUi(() => _vm.HandleCompareReady(strategy, drift));
+        ComparePreview.CompareError += msg => RunOnUi(() => _vm.HandleCompareError(msg));
+        ComparePreview.CompareItemSelected += id => RunOnUi(() => _vm.SelectedDiffItemId = id);
+        ComparePreview.CompareLensRequested += lens => RunOnUi(() => _vm.CompareLens = lens);
+        ComparePreview.ZoomChangedFromViewport += z => RunOnUi(() => _vm.ZoomPercent = z);
     }
 
     private void RegisterShortcuts()

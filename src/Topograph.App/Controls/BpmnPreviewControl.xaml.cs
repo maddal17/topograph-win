@@ -19,6 +19,7 @@ public partial class BpmnPreviewControl : UserControl, IBpmnCanvasBridge
     private string _lastDocIdentity = string.Empty;
     private int _lastZoom = 100;
     private CanvasBackdrop _lastBackdrop = CanvasBackdrop.Grid;
+    private bool _hasInitializedNonces;
     private Guid _lastZoomFitNonce;
     private Guid _lastReloadNonce;
     private Guid _lastSimToggleNonce;
@@ -114,6 +115,15 @@ public partial class BpmnPreviewControl : UserControl, IBpmnCanvasBridge
             _lastBackdrop = backdrop;
             _pendingBackdrop = backdrop;
             ApplyBackdrop(backdrop);
+        }
+
+        if (!_hasInitializedNonces)
+        {
+            _hasInitializedNonces = true;
+            _lastZoomFitNonce = zoomFitNonce;
+            _lastReloadNonce = reloadNonce;
+            _lastSimToggleNonce = simToggleNonce;
+            _lastSimResetNonce = simResetNonce;
         }
 
         if (_lastReloadNonce != reloadNonce)

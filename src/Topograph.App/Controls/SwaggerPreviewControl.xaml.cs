@@ -17,6 +17,7 @@ public partial class SwaggerPreviewControl : UserControl
     private string _lastDocIdentity = string.Empty;
     private int _lastZoom = 100;
     private CanvasBackdrop _lastBackdrop = CanvasBackdrop.Grid;
+    private bool _hasInitializedNonces;
     private Guid _lastReloadNonce;
 
     private string _pendingSpecText = string.Empty;
@@ -111,6 +112,12 @@ public partial class SwaggerPreviewControl : UserControl
             _lastZoom = zoomPercent;
             _pendingZoom = zoomPercent;
             ApplyZoom(zoomPercent);
+        }
+
+        if (!_hasInitializedNonces)
+        {
+            _hasInitializedNonces = true;
+            _lastReloadNonce = reloadNonce;
         }
 
         if (_lastReloadNonce != reloadNonce)

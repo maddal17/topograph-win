@@ -1,0 +1,723 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Topograph.App.Theme;
+using Topograph.App.ViewModels;
+using Topograph.App.Windows;
+using Topograph.Core;
+
+namespace Topograph.App.SelfTest;
+
+internal static class UiSelfTestRunner
+{
+    private sealed record CheckResult(string Name, bool Passed, string Detail);
+
+    private static readonly byte[] OnePixelPng = Convert.FromBase64String(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=");
+
+    public static async Task<int> RunAsync(string? reportPath, List<string> unhandledErrors)
+    {
+        var started = Stopwatch.StartNew();
+        var results = new List<CheckResult>();
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"TopographUiSelfTest-{Guid.NewGuid():N}");
+        var workspaceDir = Path.Combine(tempRoot, "workspace");
+        var subDir = Path.Combine(workspaceDir, "sub");
+        var cfgDir = Path.Combine(tempRoot, "config");
+        var outDir = Path.Combine(tempRoot, "exports");
+        Directory.CreateDirectory(subDir);
+        Directory.CreateDirectory(cfgDir);
+        Directory.CreateDirectory(outDir);
+
+        var settingsPath = Path.Combine(cfgDir, "settings.json");
+        var templatesPath = Path.Combine(cfgDir, "templates.json");
+
+        MainWindow? window = null;
+        StudioViewModel? vm = null;
+
+        using var hardTimeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(120));
+
+        var logPath = !string.IsNullOrWhiteSpace(reportPath) ? reportPath + ".live.log" : null;
+        void LogLive(string msg)
+        {
+            if (logPath is null) return;
+            try
+            {
+                var rdir = Path.GetDirectoryName(Path.GetFullPath(logPath));
+                if (!string.IsNullOrEmpty(rdir)) Directory.CreateDirectory(rdir);
+                File.AppendAllText(logPath, $"[{started.Elapsed.TotalSeconds,5:F1}s] {msg}\r\n");
+            }
+            catch { }
+        }
+        if (logPath is not null) { try { File.Delete(logPath); } catch { } }
+
+        void Pass(string name, string detail) { results.Add(new CheckResult(name, true, detail)); LogLive($"[PASS] {name}: {detail}"); }
+        void Fail(string name, string detail) { results.Add(new CheckResult(name, false, detail)); LogLive($"[FAIL] {name}: {detail}"); }
+
+        async Task RunSection(string name, Func<Task<string>> body)
+        {
+            if (hardTimeoutCts.IsCancellationRequested)
+            {
+                Fail(name, "Skipped due to overall 120s timeout");
+                return;
+            }
+            LogLive($"[START] {name}");
+            try
+            {
+                var detail = await body();
+                Pass(name, detail);
+            }
+            catch (Exception ex)
+            {
+                Fail(name, $"{ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        try
+        {
+            // Seed workspace files and git repo
+            var archPath = Path.Combine(workspaceDir, "arch.puml");
+            var includePath = Path.Combine(workspaceDir, "common.iuml");
+            var parentBpmnPath = Path.Combine(workspaceDir, "parent.bpmn");
+            var parentBpmnV2Path = Path.Combine(workspaceDir, "parent-v2.bpmn");
+            var childBpmnPath = Path.Combine(subDir, "child.bpmn");
+            var boardPath = Path.Combine(workspaceDir, "board.drawio");
+            var mdPath = Path.Combine(workspaceDir, "guide.md");
+            var pngPath = Path.Combine(workspaceDir, "pixel.png");
+            var swaggerJsonPath = Path.Combine(workspaceDir, "swagger.json");
+            var openapiYamlPath = Path.Combine(workspaceDir, "openapi.yaml");
+            var notesPath = Path.Combine(workspaceDir, "notes.txt");
+
+            const string includeCode = "skinparam defaultFontName Segoe UI\n";
+            const string archCode = """
+                @startuml
+                !include common.iuml
+                participant "Client" as Client
+                participant "Gateway" as Gateway
+                Client -> Gateway : GET /health
+                @enduml
+                """;
+            const string parentBpmnXml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+                                  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+                                  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+                                  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+                                  id="Defs_Parent" targetNamespace="http://topograph.local/bpmn">
+                  <bpmn:process id="Process_Parent" name="Parent Flow" isExecutable="false">
+                    <bpmn:startEvent id="Start_1" name="Start">
+                      <bpmn:outgoing>Flow_1</bpmn:outgoing>
+                    </bpmn:startEvent>
+                    <bpmn:callActivity id="Call_Child" name="Invoke Child" calledElement="Process_Child">
+                      <bpmn:incoming>Flow_1</bpmn:incoming>
+                      <bpmn:outgoing>Flow_2</bpmn:outgoing>
+                    </bpmn:callActivity>
+                    <bpmn:endEvent id="End_1" name="Done">
+                      <bpmn:incoming>Flow_2</bpmn:incoming>
+                    </bpmn:endEvent>
+                    <bpmn:sequenceFlow id="Flow_1" sourceRef="Start_1" targetRef="Call_Child" />
+                    <bpmn:sequenceFlow id="Flow_2" sourceRef="Call_Child" targetRef="End_1" />
+                  </bpmn:process>
+                  <bpmndi:BPMNDiagram id="Diag_Parent">
+                    <bpmndi:BPMNPlane id="Plane_Parent" bpmnElement="Process_Parent">
+                      <bpmndi:BPMNShape id="Shape_Start" bpmnElement="Start_1"><dc:Bounds x="100" y="100" width="36" height="36" /></bpmndi:BPMNShape>
+                      <bpmndi:BPMNShape id="Shape_Call" bpmnElement="Call_Child"><dc:Bounds x="200" y="78" width="120" height="80" /></bpmndi:BPMNShape>
+                      <bpmndi:BPMNShape id="Shape_End" bpmnElement="End_1"><dc:Bounds x="380" y="100" width="36" height="36" /></bpmndi:BPMNShape>
+                      <bpmndi:BPMNEdge id="Edge_1" bpmnElement="Flow_1"><di:waypoint x="136" y="118" /><di:waypoint x="200" y="118" /></bpmndi:BPMNEdge>
+                      <bpmndi:BPMNEdge id="Edge_2" bpmnElement="Flow_2"><di:waypoint x="320" y="118" /><di:waypoint x="380" y="118" /></bpmndi:BPMNEdge>
+                    </bpmndi:BPMNPlane>
+                  </bpmndi:BPMNDiagram>
+                </bpmn:definitions>
+                """;
+            var parentBpmnV2Xml = parentBpmnXml
+                .Replace("Invoke Child", "Invoke Child v2")
+                .Replace("</bpmn:process>", "  <bpmn:task id=\"Task_Audit\" name=\"Audit\" />\n  </bpmn:process>");
+            var childBpmnXml = TemplateStore.BlankBpmnTemplateCode.Replace("id=\"Process_1\"", "id=\"Process_Child\"");
+            const string mdContent = """
+                # Topograph Self-Test Guide
+
+                This **Markdown** document verifies offline rendering with a local image.
+
+                ```csharp
+                var ok = true;
+                ```
+
+                ![Pixel](pixel.png)
+                """;
+            const string swaggerJson = """
+                {
+                  "openapi": "3.0.3",
+                  "info": { "title": "Topograph Test API", "version": "1.0.0" },
+                  "paths": {
+                    "/health": {
+                      "get": { "summary": "Health check", "responses": { "200": { "description": "OK" } } }
+                    },
+                    "/orders": {
+                      "post": { "summary": "Create order", "responses": { "201": { "description": "Created" } } }
+                    }
+                  }
+                }
+                """;
+            const string openapiYaml = """
+                openapi: 3.0.3
+                info:
+                  title: YAML Test API
+                  version: 1.0.0
+                paths:
+                  /ping:
+                    get:
+                      summary: Ping
+                      responses:
+                        '200':
+                          description: Pong
+                """;
+
+            File.WriteAllText(includePath, includeCode, Encoding.UTF8);
+            File.WriteAllText(archPath, archCode, Encoding.UTF8);
+            File.WriteAllText(parentBpmnPath, parentBpmnXml, Encoding.UTF8);
+            File.WriteAllText(parentBpmnV2Path, parentBpmnV2Xml, Encoding.UTF8);
+            File.WriteAllText(childBpmnPath, childBpmnXml, Encoding.UTF8);
+            File.WriteAllText(boardPath, WhiteboardSupport.StarterArchitectureXml, Encoding.UTF8);
+            File.WriteAllText(mdPath, mdContent, Encoding.UTF8);
+            File.WriteAllBytes(pngPath, OnePixelPng);
+            File.WriteAllText(swaggerJsonPath, swaggerJson, Encoding.UTF8);
+            File.WriteAllText(openapiYamlPath, openapiYaml, Encoding.UTF8);
+            File.WriteAllText(notesPath, "Plain text note\n", Encoding.UTF8);
+
+            // Init git repo with initial commit so Extended view + Git Compare work
+            RunGit(workspaceDir, "init");
+            RunGit(workspaceDir, "config", "user.name", "Topograph SelfTest");
+            RunGit(workspaceDir, "config", "user.email", "selftest@topograph.local");
+            RunGit(workspaceDir, "add", ".");
+            RunGit(workspaceDir, "commit", "-m", "Initial self-test workspace");
+
+            // Launch app window with isolated settings/templates
+            vm = new StudioViewModel(settingsPath, templatesPath);
+            vm.ConfirmActionRequested += (_, _) => true;
+            vm.SaveBeforeDiscardRequested += (_, _) => false;
+            window = new MainWindow(null, vm)
+            {
+                SuppressDirtyClosePrompt = true,
+                SuppressModalDialogs = true
+            };
+            Application.Current.MainWindow = window;
+            window.Show();
+            await PumpDispatcherAsync(250);
+
+            var diag = PlantUmlRenderService.GetRuntimeDiagnostics();
+
+            // 1. Startup & Welcome Start
+            await RunSection("1. Startup & Welcome Start", async () =>
+            {
+                AssertTrue(window.IsLoaded, "MainWindow did not load");
+                AssertTrue(!vm.HasActiveDocument, "Expected no active document on start");
+                AssertTrue(window.WelcomeStartControl.Visibility == Visibility.Visible, "Welcome Start control not visible");
+                await PumpDispatcherAsync(50);
+                return $"Welcome visible; java={diag.JavaPath ?? "MISSING"}, jar={diag.PlantUmlJarPath ?? "MISSING"}, dot={diag.GraphvizDotPath ?? "MISSING"}";
+            });
+
+            // 2. Themes & Settings
+            await RunSection("2. Themes & Settings", async () =>
+            {
+                vm.SetAppearanceTheme(StudioAppearanceTheme.Light);
+                await PumpDispatcherAsync(80);
+                var lightBg = BrushColor(Application.Current.Resources["WindowBgBrush"]);
+
+                vm.SetAppearanceTheme(StudioAppearanceTheme.Dark);
+                await PumpDispatcherAsync(80);
+                var darkBg = BrushColor(Application.Current.Resources["WindowBgBrush"]);
+
+                AssertTrue(lightBg != darkBg && lightBg != "null" && darkBg != "null", $"Light and Dark WindowBgBrush invalid/matched (light={lightBg}, dark={darkBg})");
+
+                vm.SetAppearanceTheme(StudioAppearanceTheme.System);
+                await PumpDispatcherAsync(80);
+
+                var dlg = new SettingsWindow(vm) { Owner = window };
+                dlg.Show();
+                await PumpDispatcherAsync(100);
+                dlg.Close();
+                return $"Theme switch OK (light={lightBg}, dark={darkBg}); SettingsWindow opened/closed";
+            });
+
+            // 3. Workspace Explorer & Filters
+            await RunSection("3. Workspace Explorer & Filters", async () =>
+            {
+                vm.OpenFolder(workspaceDir, autoSelectFirstDiagramIfCleanUntitled: false);
+                await WaitUntilAsync(() => vm.WorkspaceScanResult is not null && vm.IsGitRepository, TimeSpan.FromSeconds(10), "Workspace scan / git inspect");
+
+                AssertTrue(vm.WorkspaceScanResult!.TotalFiles >= 10, $"Expected >=10 files, got {vm.WorkspaceScanResult.TotalFiles}");
+                vm.ExplorerViewMode = ExplorerViewMode.Extended;
+                await PumpDispatcherAsync(80);
+                AssertTrue(vm.ExplorerViewMode == ExplorerViewMode.Extended, "Extended mode not set");
+                vm.ExplorerViewMode = ExplorerViewMode.Compact;
+                await PumpDispatcherAsync(60);
+
+                foreach (var filter in Enum.GetValues<WorkspaceFileTypeFilter>())
+                {
+                    vm.ExplorerFileTypeFilter = filter;
+                    await PumpDispatcherAsync(40);
+                    AssertTrue(vm.VisibleWorkspaceEntries.Count > 0 || filter == WorkspaceFileTypeFilter.All,
+                        $"Expected entries for filter {filter}, got {vm.VisibleWorkspaceEntries.Count}");
+                }
+                vm.ExplorerFileTypeFilter = WorkspaceFileTypeFilter.All;
+                vm.SidebarSearchQuery = "swagger";
+                await PumpDispatcherAsync(60);
+                AssertTrue(vm.VisibleWorkspaceEntries.Any(e => e.Node.Name == "swagger.json"), "Search 'swagger' did not match swagger.json");
+                vm.SidebarSearchQuery = string.Empty;
+                await PumpDispatcherAsync(40);
+
+                vm.OpenFile(childBpmnPath);
+                await PumpDispatcherAsync(60);
+                vm.LocateActiveFileInSidebar();
+                await PumpDispatcherAsync(60);
+                AssertTrue(vm.FocusedTreeEntryId is not null, "LocateActiveFileInSidebar did not focus entry");
+                return $"Scan={vm.WorkspaceScanResult.TotalFiles} files; all {Enum.GetValues<WorkspaceFileTypeFilter>().Length} filters, search, Extended/Compact, locate OK";
+            });
+
+            // 4. Open Editors, Tabs, Unsaved Buffers & Quick Open
+            await RunSection("4. Open Editors, Buffers & Quick Open", async () =>
+            {
+                vm.CloseAllOpenEditors();
+                await PumpDispatcherAsync(40);
+                vm.OpenFile(archPath, asPreview: true);
+                await PumpDispatcherAsync(40);
+                var previewItem = vm.OpenEditorsList.Single(e => e.FilePath == archPath);
+                AssertTrue(previewItem.IsPreview, "Expected arch.puml to open as preview tab");
+                vm.PinOpenEditor(previewItem);
+                await PumpDispatcherAsync(40);
+                AssertTrue(!vm.OpenEditorsList.Single(e => e.FilePath == archPath).IsPreview, "Expected pinned tab");
+
+                const string marker = "\n' UNSAVED_BUFFER_TEST\n";
+                vm.UpdateCodeFromEditor(archCode + marker);
+                await PumpDispatcherAsync(40);
+                AssertTrue(vm.IsDirty, "Expected arch.puml dirty after edit");
+
+                vm.OpenFile(mdPath);
+                await PumpDispatcherAsync(40);
+                vm.OpenFile(notesPath);
+                await PumpDispatcherAsync(40);
+
+                var archItem = vm.OpenEditorsList.Single(e => e.FilePath == archPath);
+                vm.SelectOpenEditor(archItem);
+                await PumpDispatcherAsync(40);
+                AssertTrue(vm.SourceCode.Contains("UNSAVED_BUFFER_TEST", StringComparison.Ordinal), "Unsaved buffer lost on tab switch");
+
+                var savedAll = vm.SaveAllDocuments();
+                AssertTrue(savedAll && !vm.IsDirty, "SaveAllDocuments failed");
+
+                // Restore original arch.puml on disk for clean compare/git tests
+                vm.UpdateCodeFromEditor(archCode);
+                AssertTrue(vm.SaveDocument(), "Restore arch.puml save failed");
+
+                vm.CloseOpenEditorsToRight(archItem);
+                await PumpDispatcherAsync(40);
+                AssertTrue(vm.OpenEditorsList.Count == 1, $"Expected 1 editor after CloseOpenEditorsToRight, got {vm.OpenEditorsList.Count}");
+
+                var quickOpen = new QuickOpenWindow(vm) { Owner = window };
+                quickOpen.Show();
+                await PumpDispatcherAsync(100);
+                quickOpen.Close();
+
+                vm.CloseAllOpenEditors();
+                AssertTrue(vm.OpenEditorsList.Count == 0, "CloseAllOpenEditors left tabs");
+                return "Preview/pin tabs, unsaved buffer preservation, SaveAll, CloseRight, CloseAll, QuickOpen OK";
+            });
+
+            // 5. PlantUML Live Render, Inspector, Go to Code, Error View & Export
+            await RunSection("5. PlantUML Render, Inspector & Export", async () =>
+            {
+                vm.OpenFile(archPath);
+                await PumpDispatcherAsync(150);
+
+                // Bidirectional Inspector sync
+                var p = vm.Params.Clone();
+                p.Direction = LayoutDirection.LeftToRight;
+                p.LineType = LineRoutingType.Orthogonal;
+                p.Theme = "blueprint";
+                p.Autonumber = true;
+                vm.UpdateParamsFromInspector(p);
+                await PumpDispatcherAsync(80);
+                AssertTrue(vm.SourceCode.Contains("left to right direction", StringComparison.OrdinalIgnoreCase), "Inspector sync missing direction");
+                AssertTrue(vm.SourceCode.Contains("!theme blueprint", StringComparison.OrdinalIgnoreCase), "Inspector sync missing theme");
+                AssertTrue(vm.SourceCode.Contains("autonumber", StringComparison.OrdinalIgnoreCase), "Inspector sync missing autonumber");
+
+                var hit = vm.ResolveDiagramHit(new DiagramHitContext { RawSourceLine = 4, ClickedText = "Gateway", GroupTexts = ["Gateway"] });
+                AssertTrue(hit is not null, "ResolveDiagramHit returned null");
+
+                // Restore clean arch.puml
+                vm.UpdateCodeFromEditor(archCode);
+                AssertTrue(vm.SaveDocument(), "Save clean arch.puml failed");
+
+                bool hasRuntime = !string.IsNullOrWhiteSpace(diag.JavaPath) && !string.IsNullOrWhiteSpace(diag.PlantUmlJarPath);
+                if (!hasRuntime)
+                {
+                    await WaitUntilAsync(() => vm.EngineErrorMessage is not null, TimeSpan.FromSeconds(6), "Missing runtime message");
+                    return "Inspector sync + ResolveDiagramHit OK; live SVG/export SKIPPED (Java/plantuml.jar not installed)";
+                }
+
+                await WaitUntilAsync(() => !vm.IsRendering && vm.DiagramPixelWidth > 0 && vm.DisplayedSvg.Contains("<svg", StringComparison.OrdinalIgnoreCase),
+                    TimeSpan.FromSeconds(25), "PlantUML live SVG render");
+                AssertTrue(window.PlantUmlPreviewControl.Visibility == Visibility.Visible, "PlantUML preview not visible");
+
+                // Syntax error + raw error diagram toggle + recovery
+                vm.UpdateCodeFromEditor("@startuml\nAlice -> Bob : OK\nunknown_bad_token_xyz ???\n@enduml");
+                await WaitUntilAsync(() => !vm.IsRendering && vm.SyntaxError is not null, TimeSpan.FromSeconds(15), "PlantUML syntax error detection");
+                vm.ShowRawErrorDiagram = true;
+                await PumpDispatcherAsync(60);
+                vm.ShowRawErrorDiagram = false;
+                vm.UpdateCodeFromEditor(archCode);
+                await WaitUntilAsync(() => !vm.IsRendering && vm.SyntaxError is null && vm.DiagramPixelWidth > 0, TimeSpan.FromSeconds(15), "PlantUML recovery render");
+                vm.SaveDocument();
+
+                var jpegRes = await vm.ExportCurrentDiagramJpegAsync(new JpegExportOptions
+                {
+                    SizingMode = new JpegSizingMode.CustomPixelWidth(1000),
+                    Quality = 0.92,
+                    BackgroundColorHex = "#FFFFFF"
+                });
+                AssertTrue(jpegRes.JpegData.Length > 2000 && jpegRes.JpegData[0] == 0xFF && jpegRes.JpegData[1] == 0xD8, "Invalid JPEG export");
+
+                await using var renderSvc = new PlantUmlRenderService();
+                var pngBytes = await renderSvc.ExportPngAsync(archCode, vm.DiagramPixelWidth, scaleMultiplier: 2.0, documentPath: archPath);
+                AssertTrue(IsPngHeader(pngBytes), "Invalid PNG export");
+                var svgBytes = await renderSvc.ExportSvgAsync(archCode, documentPath: archPath);
+                AssertTrue(Encoding.UTF8.GetString(svgBytes).Contains("<svg", StringComparison.OrdinalIgnoreCase), "Invalid SVG export");
+                return $"Live SVG {vm.DiagramPixelWidth}x{vm.DiagramPixelHeight}, syntax error toggle, Inspector sync, JPEG/PNG/SVG exports OK";
+            });
+
+            // 6. BPMN 2.0 Live WebView2 Canvas, Simulation, CallActivity Drill-Down & Export
+            await RunSection("6. BPMN 2.0 WebView2, Sim & CallActivity", async () =>
+            {
+                vm.OpenFile(parentBpmnPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.Bpmn && vm.BpmnElementCount > 0 && vm.DiagramPixelWidth > 0,
+                    TimeSpan.FromSeconds(25), "BPMN WebView2 modeler render");
+                AssertTrue(window.BpmnPreviewControl.Visibility == Visibility.Visible, "BPMN preview not visible");
+
+                vm.ToggleBpmnSimulation();
+                await PumpDispatcherAsync(300);
+                vm.ResetBpmnSimulation();
+                await PumpDispatcherAsync(200);
+                vm.ToggleBpmnSimulation();
+                await PumpDispatcherAsync(200);
+
+                var (svg, sw, sh) = await window.BpmnPreviewControl.ExportSvgAsync();
+                AssertTrue(svg.Contains("<svg", StringComparison.OrdinalIgnoreCase) && sw > 0 && sh > 0, "BPMN ExportSvgAsync invalid");
+                var png = await window.BpmnPreviewControl.RasterizePngAsync(600, 400, "#FFFFFF");
+                AssertTrue(IsPngHeader(png), "BPMN RasterizePngAsync did not return PNG");
+
+                vm.OpenCalledBpmnProcess("Process_Child", "Call_Child", "Invoke Child");
+                await WaitUntilAsync(() => vm.CurrentFilePath is not null && Path.GetFileName(vm.CurrentFilePath) == "child.bpmn",
+                    TimeSpan.FromSeconds(10), "CallActivity drill-down");
+                AssertTrue(vm.CanNavigateBack, "Expected CanNavigateBack after drill-down");
+                vm.NavigateBack();
+                await WaitUntilAsync(() => vm.CurrentFilePath is not null && Path.GetFileName(vm.CurrentFilePath) == "parent.bpmn",
+                    TimeSpan.FromSeconds(10), "NavigateBack to parent.bpmn");
+                AssertTrue(vm.CanNavigateForward, "Expected CanNavigateForward after NavigateBack");
+                vm.NavigateForward();
+                await WaitUntilAsync(() => vm.CurrentFilePath is not null && Path.GetFileName(vm.CurrentFilePath) == "child.bpmn",
+                    TimeSpan.FromSeconds(10), "NavigateForward to child.bpmn");
+                return $"BPMN rendered ({vm.BpmnElementCount} elements, {vm.DiagramPixelWidth}x{vm.DiagramPixelHeight}), Sim, SVG/PNG export, CallActivity back/fwd OK";
+            });
+
+            // 7. draw.io Whiteboard Live WebView2 Canvas & Export
+            await RunSection("7. Whiteboard WebView2 & Export", async () =>
+            {
+                vm.OpenFile(boardPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.Whiteboard && vm.WhiteboardElementCount > 0 && vm.DiagramPixelWidth > 0,
+                    TimeSpan.FromSeconds(25), "Whiteboard WebView2 render");
+                AssertTrue(window.WhiteboardPreviewControl.Visibility == Visibility.Visible, "Whiteboard preview not visible");
+
+                vm.WhiteboardSnapToGrid = !vm.WhiteboardSnapToGrid;
+                vm.CanvasBackdrop = CanvasBackdrop.Dark;
+                await PumpDispatcherAsync(200);
+                vm.CanvasBackdrop = CanvasBackdrop.Light;
+                await PumpDispatcherAsync(200);
+                vm.CanvasBackdrop = CanvasBackdrop.Grid;
+                vm.WhiteboardSnapToGrid = true;
+                await PumpDispatcherAsync(200);
+
+                var (svg, sw, sh) = await window.WhiteboardPreviewControl.ExportSvgAsync();
+                AssertTrue(svg.Contains("<svg", StringComparison.OrdinalIgnoreCase) && sw > 0 && sh > 0, "Whiteboard ExportSvgAsync invalid");
+                var png = await window.WhiteboardPreviewControl.RasterizePngAsync(600, 400, "#FFFFFF");
+                AssertTrue(IsPngHeader(png), "Whiteboard RasterizePngAsync did not return PNG");
+                return $"Whiteboard rendered ({vm.WhiteboardElementCount} elements, {vm.DiagramPixelWidth}x{vm.DiagramPixelHeight}), snap/backdrop, SVG/PNG export OK";
+            });
+
+            // 8. Markdown Live WebView2 Reader
+            await RunSection("8. Markdown WebView2 Reader", async () =>
+            {
+                vm.OpenFile(mdPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.Markdown && vm.MarkdownWordCount > 0,
+                    TimeSpan.FromSeconds(25), "Markdown WebView2 render");
+                AssertTrue(window.MarkdownPreviewControl.Visibility == Visibility.Visible, "Markdown preview not visible");
+                vm.ZoomIn();
+                vm.CanvasBackdrop = CanvasBackdrop.Dark;
+                await PumpDispatcherAsync(150);
+                vm.ResetZoom();
+                vm.CanvasBackdrop = CanvasBackdrop.Grid;
+                await PumpDispatcherAsync(100);
+                return $"Markdown rendered ({vm.MarkdownWordCount} words), zoom & backdrop OK";
+            });
+
+            // 9. Swagger / OpenAPI Live WebView2 Reader (JSON + YAML + Error)
+            await RunSection("9. Swagger/OpenAPI WebView2 Reader", async () =>
+            {
+                vm.OpenFile(swaggerJsonPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.Swagger && vm.SwaggerEndpointCount >= 2 && vm.SwaggerSpecTitle == "Topograph Test API",
+                    TimeSpan.FromSeconds(25), "Swagger JSON WebView2 render");
+                AssertTrue(window.SwaggerPreviewControl.Visibility == Visibility.Visible, "Swagger preview not visible");
+
+                vm.OpenFile(openapiYamlPath);
+                try
+                {
+                    await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.Swagger && vm.SwaggerEndpointCount >= 1 && vm.SwaggerSpecTitle == "YAML Test API",
+                        TimeSpan.FromSeconds(10), "OpenAPI YAML WebView2 render");
+                }
+                catch (TimeoutException)
+                {
+                    throw new TimeoutException($"OpenAPI YAML WebView2 render timed out (mode={vm.DocumentMode}, eps={vm.SwaggerEndpointCount}, title='{vm.SwaggerSpecTitle}', err='{vm.SyntaxError?.Message}')");
+                }
+
+                vm.UpdateCodeFromEditor("{\n  \"openapi\": \"3.0.3\",\n  \"broken\": \n}");
+                await WaitUntilAsync(() => vm.SyntaxError is not null, TimeSpan.FromSeconds(10), "Swagger malformed JSON error detection");
+                vm.UpdateCodeFromEditor(openapiYaml);
+                await WaitUntilAsync(() => vm.SyntaxError is null && vm.SwaggerEndpointCount >= 1, TimeSpan.FromSeconds(15), "Swagger recovery");
+                return $"JSON (title='Topograph Test API', 2+ eps), YAML (1+ ep), malformed JSON error & recovery OK";
+            });
+
+            // 10. Compare Mode Live WebView2 (BPMN + PlantUML)
+            await RunSection("10. Compare Mode WebView2", async () =>
+            {
+                vm.OpenFile(parentBpmnPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.Bpmn, TimeSpan.FromSeconds(10), "Open parent.bpmn for compare");
+                vm.StartCompareWithFile(parentBpmnV2Path);
+                await WaitUntilAsync(() => vm.IsCompareModeActive && !vm.IsCompareComputing && vm.CompareReport is not null,
+                    TimeSpan.FromSeconds(25), "BPMN CompareReady");
+                AssertTrue(vm.CompareReport!.Counts.TotalChanges >= 1, "Expected >=1 diff item in BPMN compare");
+
+                foreach (var lens in Enum.GetValues<CompareLens>())
+                {
+                    vm.CompareLens = lens;
+                    await PumpDispatcherAsync(150);
+                }
+                vm.CompareShowAdded = false;
+                vm.CompareShowAdded = true;
+                await PumpDispatcherAsync(100);
+                vm.ExitCompareMode();
+                await PumpDispatcherAsync(100);
+                AssertTrue(!vm.IsCompareModeActive, "ExitCompareMode did not exit");
+
+                string pumlNote;
+                bool hasRuntime = !string.IsNullOrWhiteSpace(diag.JavaPath) && !string.IsNullOrWhiteSpace(diag.PlantUmlJarPath);
+                if (hasRuntime)
+                {
+                    vm.OpenFile(archPath);
+                    await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.PlantUML, TimeSpan.FromSeconds(10), "Open arch.puml for compare");
+                    vm.UpdateCodeFromEditor(archCode.Replace("GET /health", "POST /orders"));
+                    vm.CompareActiveWithGitHead();
+                    await WaitUntilAsync(() => vm.IsCompareModeActive && !vm.IsCompareComputing && vm.CompareReport is not null,
+                        TimeSpan.FromSeconds(25), "PlantUML Git HEAD CompareReady");
+                    if (vm.CompareCanToggleUnifiedPlantUml)
+                    {
+                        vm.SetComparePreferUnifiedPlantUml(false);
+                        await PumpDispatcherAsync(200);
+                        vm.SetComparePreferUnifiedPlantUml(true);
+                        await PumpDispatcherAsync(200);
+                    }
+                    vm.ExitCompareMode();
+                    vm.UpdateCodeFromEditor(archCode);
+                    vm.SaveDocument();
+                    pumlNote = "PlantUML Git HEAD compare + strategy toggle OK";
+                }
+                else
+                {
+                    var merge = PlantUmlDiffEngine.AnalyzeAndMerge(archCode, archCode.Replace("GET /health", "POST /orders"));
+                    AssertTrue(merge.Report.Counts.TotalChanges >= 1, "PlantUmlDiffEngine failed");
+                    pumlNote = "PlantUML diff engine OK (live compare SKIPPED: missing Java/jar)";
+                }
+
+                return $"BPMN Compare ({vm.CompareReport?.Counts.TotalChanges ?? 0} changes) + 4 lenses OK; {pumlNote}";
+            });
+
+            // 11. Git Source Control
+            await RunSection("11. Git Source Control", async () =>
+            {
+                vm.ShowGitSidebarTab();
+                await PumpDispatcherAsync(80);
+                AssertTrue(vm.IsGitRepository, "Expected git repository");
+
+                File.WriteAllText(notesPath, "Updated note for git test\n", Encoding.UTF8);
+                vm.RefreshGitStatus();
+                await WaitUntilAsync(() => !vm.IsLoadingGit && vm.GitWorkingChangesCount > 0, TimeSpan.FromSeconds(10), "Git change detected");
+
+                var change = vm.EffectiveGitChanges.Single(c => c.RelativePath.Replace('\\', '/') == "notes.txt");
+                vm.GitStageFile(change);
+                await WaitUntilAsync(() => !vm.IsRunningGitAction && vm.GitSnapshot.Changes.Any(c => c.RelativePath.Replace('\\', '/') == "notes.txt" && c.StagedStatus is not null),
+                    TimeSpan.FromSeconds(10), "Git stage notes.txt");
+
+                var staged = vm.GitSnapshot.Changes.Single(c => c.RelativePath.Replace('\\', '/') == "notes.txt");
+                vm.GitUnstageFile(staged);
+                await WaitUntilAsync(() => !vm.IsRunningGitAction && vm.GitSnapshot.Changes.Any(c => c.RelativePath.Replace('\\', '/') == "notes.txt" && c.StagedStatus is null),
+                    TimeSpan.FromSeconds(10), "Git unstage notes.txt");
+
+                var unstaged = vm.GitSnapshot.Changes.Single(c => c.RelativePath.Replace('\\', '/') == "notes.txt");
+                vm.GitDiscardFile(unstaged);
+                await WaitUntilAsync(() => !vm.IsRunningGitAction && !vm.GitSnapshot.Changes.Any(c => c.RelativePath.Replace('\\', '/') == "notes.txt"),
+                    TimeSpan.FromSeconds(10), "Git discard notes.txt");
+
+                File.WriteAllText(Path.Combine(workspaceDir, "git-added.txt"), "hi\n", Encoding.UTF8);
+                vm.RefreshGitStatus();
+                await WaitUntilAsync(() => !vm.IsLoadingGit && vm.GitSnapshot.Changes.Any(c => c.RelativePath.Replace('\\', '/') == "git-added.txt"),
+                    TimeSpan.FromSeconds(10), "Git detect untracked");
+                vm.GitStageAll();
+                await WaitUntilAsync(() => !vm.IsRunningGitAction && vm.GitSnapshot.Changes.Any(c => c.StagedStatus is not null),
+                    TimeSpan.FromSeconds(10), "Git stage all");
+                vm.GitCommitMessage = "Self-test commit";
+                vm.GitCommit(andPush: false);
+                await WaitUntilAsync(() => !vm.IsRunningGitAction && vm.GitSnapshot.RecentCommits.Any(c => c.Subject == "Self-test commit"),
+                    TimeSpan.FromSeconds(10), "Git commit");
+
+                var branchRes = GitService.CheckoutBranch("selftest/branch", createNew: true, workspaceDir);
+                AssertTrue(branchRes.Succeeded, $"Create branch failed: {branchRes.DisplayMessage}");
+                vm.RefreshGitStatus();
+                await WaitUntilAsync(() => !vm.IsLoadingGit && vm.GitSnapshot.BranchName == "selftest/branch", TimeSpan.FromSeconds(10), "Branch switch reflected");
+
+                return $"Stage, unstage, discard, stage-all, commit, branch switch ({vm.GitSnapshot.BranchName}) OK";
+            });
+
+            // 12. Dialogs & Layout Modes
+            await RunSection("12. Dialogs & Layout Modes", async () =>
+            {
+                vm.OpenFile(archPath);
+                await PumpDispatcherAsync(80);
+
+                var tm = new TemplateManagerWindow(vm) { Owner = window };
+                tm.Show(); await PumpDispatcherAsync(100); tm.Close();
+
+                var ej = new ExportJpegWindow(vm) { Owner = window };
+                ej.Show(); await PumpDispatcherAsync(100); ej.Close();
+
+                var cs = new CompareSnapshotWindow(vm) { Owner = window };
+                cs.Show(); await PumpDispatcherAsync(100); cs.Close();
+
+                var tp = new TextPromptDialog("Self-Test", "Prompt check", vm.AppearanceTheme, "demo") { Owner = window };
+                tp.Show(); await PumpDispatcherAsync(100); tp.Close();
+
+                vm.ToggleSidebarPane(); await PumpDispatcherAsync(40); vm.ToggleSidebarPane();
+                vm.ToggleTextPane(); await PumpDispatcherAsync(40); vm.ToggleTextPane();
+                vm.ToggleParamsPane(); await PumpDispatcherAsync(40); vm.ToggleParamsPane();
+                vm.ToggleDiagramPlacement(); await PumpDispatcherAsync(60); vm.ToggleDiagramPlacement();
+                vm.ToggleDiagramFullScreen(); await PumpDispatcherAsync(60); AssertTrue(vm.IsDiagramFullScreen, "FullScreen failed ON");
+                vm.ToggleDiagramFullScreen(); await PumpDispatcherAsync(60); AssertTrue(!vm.IsDiagramFullScreen, "FullScreen failed OFF");
+                return "All 4 secondary dialogs + Sidebar/Text/Inspector/Placement/FullScreen toggles OK";
+            });
+        }
+        finally
+        {
+            if (window is not null)
+            {
+                try
+                {
+                    LogLive("Closing MainWindow...");
+                    window.SuppressDirtyClosePrompt = true;
+                    window.Close();
+                    await PumpDispatcherAsync(250);
+                    LogLive("MainWindow closed.");
+                }
+                catch (Exception ex) { LogLive($"Close err: {ex.Message}"); }
+            }
+            if (vm is not null)
+            {
+                try
+                {
+                    LogLive("Disposing ViewModel...");
+                    await vm.DisposeAsync();
+                    LogLive("ViewModel disposed.");
+                }
+                catch (Exception ex) { LogLive($"Dispose err: {ex.Message}"); }
+            }
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+
+        List<string> errorsCopy;
+        lock (unhandledErrors) errorsCopy = [.. unhandledErrors];
+        if (errorsCopy.Count > 0)
+        {
+            Fail("Unhandled Exceptions", string.Join(" | ", errorsCopy));
+        }
+        else
+        {
+            Pass("Unhandled Exceptions", "0 unhandled exceptions");
+        }
+
+        int passed = results.Count(r => r.Passed);
+        int failed = results.Count(r => !r.Passed);
+        var sb = new StringBuilder();
+        sb.AppendLine($"Topograph Windows UI Self-Test Report ({DateTimeOffset.Now:O})");
+        sb.AppendLine($"Duration: {started.Elapsed.TotalSeconds:F1}s | Passed: {passed} | Failed: {failed}");
+        sb.AppendLine(new string('-', 78));
+        foreach (var r in results)
+        {
+            sb.AppendLine($"[{(r.Passed ? "PASS" : "FAIL")}] {r.Name}: {r.Detail}");
+        }
+
+        var reportText = sb.ToString();
+        Console.WriteLine(reportText);
+        if (!string.IsNullOrWhiteSpace(reportPath))
+        {
+            var rdir = Path.GetDirectoryName(Path.GetFullPath(reportPath));
+            if (!string.IsNullOrEmpty(rdir)) Directory.CreateDirectory(rdir);
+            File.WriteAllText(reportPath, reportText, Encoding.UTF8);
+        }
+
+        return failed == 0 ? 0 : 1;
+    }
+
+    private static void AssertTrue(bool cond, string message)
+    {
+        if (!cond) throw new InvalidOperationException(message);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> predicate, TimeSpan timeout, string what)
+    {
+        var sw = Stopwatch.StartNew();
+        while (sw.Elapsed < timeout)
+        {
+            if (predicate()) return;
+            await PumpDispatcherAsync(80);
+        }
+        throw new TimeoutException($"Timed out after {timeout.TotalSeconds:F1}s waiting for: {what}");
+    }
+
+    private static async Task PumpDispatcherAsync(int delayMs)
+    {
+        await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await Task.Delay(delayMs);
+        await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+    }
+
+    private static string BrushColor(object? resource) =>
+        resource is SolidColorBrush b ? b.Color.ToString() : (resource?.ToString() ?? "null");
+
+    private static bool IsPngHeader(byte[] bytes) =>
+        bytes.Length > 24 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47;
+
+    private static void RunGit(string cwd, params string[] args)
+    {
+        var psi = new ProcessStartInfo("git")
+        {
+            WorkingDirectory = cwd,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (var a in args) psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start git");
+        var err = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new InvalidOperationException($"git {string.Join(' ', args)} failed ({p.ExitCode}): {err}");
+    }
+}

@@ -23,9 +23,9 @@ public partial class FolderSidebarControl : UserControl
     {
         _vm = viewModel;
         GitSidebar.Bind(viewModel);
-        _vm.VisibleWorkspaceEntries.CollectionChanged += (_, _) => RebuildRows();
-        _vm.OpenEditorsChanged += RebuildOpenEditors;
-        _vm.GitStateChanged += RefreshHeaderAndRows;
+        _vm.VisibleWorkspaceEntries.CollectionChanged += (_, _) => RunOnUi(RebuildRows);
+        _vm.OpenEditorsChanged += () => RunOnUi(RebuildOpenEditors);
+        _vm.GitStateChanged += () => RunOnUi(RefreshHeaderAndRows);
         _vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(StudioViewModel.WorkspaceFolderPath)
@@ -43,10 +43,19 @@ public partial class FolderSidebarControl : UserControl
                 or nameof(StudioViewModel.IsGitRepository)
                 or nameof(StudioViewModel.GitWorkingChangesCount))
             {
-                RefreshHeaderAndRows();
+                RunOnUi(RefreshHeaderAndRows);
             }
         };
         RefreshHeaderAndRows();
+    }
+
+    private void RunOnUi(Action action)
+    {
+        if (Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished) return;
+        if (Dispatcher.CheckAccess())
+            action();
+        else
+            Dispatcher.BeginInvoke(action);
     }
 
     private void RefreshHeaderAndRows()

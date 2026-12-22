@@ -18,6 +18,7 @@ public partial class DiagramPreviewControl : UserControl
     private string _lastSvg = string.Empty;
     private int _lastZoom = 100;
     private CanvasBackdrop _lastBackdrop = CanvasBackdrop.Grid;
+    private bool _hasInitializedNonces;
     private Guid _lastZoomFitNonce;
     private Guid _lastReloadNonce;
 
@@ -105,6 +106,12 @@ public partial class DiagramPreviewControl : UserControl
             _lastBackdrop = backdrop;
             _pendingBackdrop = backdrop;
             ApplyBackdrop(backdrop);
+        }
+        if (!_hasInitializedNonces)
+        {
+            _hasInitializedNonces = true;
+            _lastZoomFitNonce = zoomFitNonce;
+            _lastReloadNonce = reloadNonce;
         }
         if (_lastZoomFitNonce != zoomFitNonce)
         {

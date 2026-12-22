@@ -108,7 +108,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
 
     private readonly string _settingsPath;
     private readonly PlantUmlRenderService _renderService = new();
-    private readonly TemplateStore _templateStore = new();
+    private readonly TemplateStore _templateStore;
     private readonly Dictionary<string, UnsavedFileBuffer> _unsavedBuffers = new(StringComparer.OrdinalIgnoreCase);
 
     private bool _isSyncingFromEditor;
@@ -234,12 +234,22 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     public event Func<string, string, string?>? PromptTextRequested;
     public event Action? OpenEditorsChanged;
 
-    public StudioViewModel()
+    public StudioViewModel(string? settingsPathOverride = null, string? templatesPathOverride = null)
     {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        if (string.IsNullOrEmpty(appData))
-            appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
-        _settingsPath = Path.Combine(appData, "Topograph", "settings.json");
+        if (!string.IsNullOrWhiteSpace(settingsPathOverride))
+        {
+            _settingsPath = settingsPathOverride;
+        }
+        else
+        {
+            var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+            if (string.IsNullOrEmpty(appData))
+                appData = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
+            _settingsPath = Path.Combine(appData, "Topograph", "settings.json");
+        }
+        _templateStore = !string.IsNullOrWhiteSpace(templatesPathOverride)
+            ? new TemplateStore(templatesPathOverride)
+            : new TemplateStore();
 
         var settings = LoadSettings();
         if (StudioAppearanceThemeExtensions.FromPersistedRawValue(settings.AppearanceTheme) is { } savedTheme)

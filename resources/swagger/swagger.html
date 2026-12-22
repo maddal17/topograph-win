@@ -400,9 +400,25 @@
         setTimeout(function () {
           scheduleVirtualizerSync();
           const durationMs = Math.max(1, Math.round(performance.now() - start));
-          const endpointCount = document.querySelectorAll('#swagger-ui .opblock').length;
+          let endpointCount = 0;
+          try {
+            const specObj = activeUI && activeUI.specSelectors && activeUI.specSelectors.specJson
+              ? activeUI.specSelectors.specJson().toJS()
+              : null;
+            if (specObj && specObj.paths) {
+              endpointCount = countOperations(specObj);
+            }
+          } catch (_) {}
+          if (endpointCount === 0) {
+            endpointCount = document.querySelectorAll('#swagger-ui .opblock').length;
+          }
           const titleEl = document.querySelector('#swagger-ui .info .title');
-          const title = titleEl ? titleEl.textContent.trim() : '';
+          let title = '';
+          if (titleEl) {
+            const clone = titleEl.cloneNode(true);
+            clone.querySelectorAll('small, .version-stamp, pre').forEach(function (el) { el.remove(); });
+            title = clone.textContent.trim();
+          }
           postHostMessage('swaggerRendered', {
             durationMs: durationMs,
             endpointCount: endpointCount,
