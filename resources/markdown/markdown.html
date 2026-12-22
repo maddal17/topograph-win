@@ -142,6 +142,90 @@
     height: auto;
     border-radius: 6px;
   }
+
+  /* Embedded PlantUML blocks */
+  .puml-embed {
+    margin: 0 0 18px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--code-bg);
+  }
+  .puml-embed-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--border);
+    background: var(--table-alt);
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .puml-embed-badge {
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: rgba(9, 105, 218, 0.12);
+    color: var(--link);
+  }
+  .puml-embed-spacer { flex: 1; }
+  .puml-embed-btn {
+    border: 1px solid var(--border);
+    background: transparent;
+    color: inherit;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .puml-embed-btn:hover {
+    color: var(--link);
+    border-color: var(--link);
+  }
+  .puml-embed-canvas {
+    padding: 14px;
+    overflow-x: auto;
+    text-align: center;
+    background: #ffffff;
+  }
+  body[data-backdrop="dark"] .puml-embed-canvas {
+    background: #f8fafc;
+    border-top: 1px solid var(--border);
+  }
+  .puml-embed-canvas svg {
+    max-width: 100%;
+    height: auto;
+  }
+  .puml-embed-error {
+    padding: 8px 12px;
+    font-family: "SF Mono", ui-monospace, Menlo, monospace;
+    font-size: 11.5px;
+    color: #b45309;
+    background: rgba(245, 158, 11, 0.14);
+    border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+  }
+  body[data-backdrop="dark"] .puml-embed-error {
+    color: #fbbf24;
+  }
+  .puml-embed-pending {
+    font-style: italic;
+    opacity: 0.85;
+  }
+  #md-root .puml-embed pre.puml-embed-source {
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .puml-embed.show-diagram pre.puml-embed-source {
+    display: none;
+  }
+  .puml-embed:not(.show-diagram) .puml-embed-canvas {
+    display: none;
+  }
 </style>
 </head>
 <body data-backdrop="grid">
@@ -204,7 +288,128 @@
     return '<pre>' + escaped + '</pre>';
   }
 
-  window.loadMarkdownFromURL = async function (url, preserveScroll) {
+  function wrapEmbeddedPlantUMLBlocks(root) {
+    let idx = 0;
+    const codeBlocks = Array.from(root.querySelectorAll('pre > code'));
+    codeBlocks.forEach(function (codeEl) {
+      const cls = codeEl.className || '';
+      if (!/(?:^|\s)language-(?:plantuml|puml)(?:\s|$)/i.test(cls)) {
+        return;
+      }
+      const pre = codeEl.parentElement;
+      if (!pre || !pre.parentNode) return;
+      const wrapper = document.createElement('div');
+      wrapper.className = 'puml-embed';
+      wrapper.setAttribute('data-puml-index', String(idx));
+      idx += 1;
+
+      pre.classList.add('puml-embed-source');
+      pre.parentNode.insertBefore(wrapper, pre);
+      wrapper.appendChild(pre);
+    });
+  }
+
+  window.loadEmbeddedPlantUMLFromURL = async function (embedUrl) {
+    if (!embedUrl) return;
+    let entries;
+    try {
+      const resp = await fetch(embedUrl, { cache: 'no-store' });
+      if (!resp.ok) return;
+      entries = await resp.json();
+    } catch (_) {
+      return;
+    }
+    if (!Array.isArray(entries)) return;
+
+    const root = document.getElementById('md-root');
+    if (!root) return;
+
+    entries.forEach(function (entry) {
+      const wrapper = root.querySelector('.puml-embed[data-puml-index="' + entry.index + '"]');
+      if (!wrapper) return;
+      const sourcePre = wrapper.querySelector('pre.puml-embed-source');
+      if (!sourcePre) return;
+
+      // Preserve user's toggle state if already showing code explicitly
+      const prevMode = wrapper.getAttribute('data-user-mode');
+
+      // Remove old dynamic nodes while keeping sourcePre intact
+      Array.from(wrapper.children).forEach(function (child) {
+        if (child !== sourcePre) wrapper.removeChild(child);
+      });
+
+      const bar = document.createElement('div');
+      bar.className = 'puml-embed-bar';
+      const badge = document.createElement('span');
+      badge.className = 'puml-embed-badge';
+      badge.textContent = 'PlantUML';
+      bar.appendChild(badge);
+
+      const spacer = document.createElement('span');
+      spacer.className = 'puml-embed-spacer';
+
+      if (entry.svg) {
+        const canvas = document.createElement('div');
+        canvas.className = 'puml-embed-canvas';
+        canvas.innerHTML = entry.svg;
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'puml-embed-btn';
+
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'puml-embed-btn';
+        copyBtn.textContent = 'Copy SVG';
+        copyBtn.addEventListener('click', function () {
+          if ((window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.copyText)
+              || (window.chrome && window.chrome.webview)) {
+            postHostMessage('copyText', { text: entry.svg, label: 'SVG diagram' });
+          } else if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(entry.svg).catch(function () {});
+          }
+        });
+
+        const showDiagram = prevMode !== 'code';
+        wrapper.classList.toggle('show-diagram', showDiagram);
+        toggleBtn.textContent = showDiagram ? 'Code' : 'Diagram';
+
+        toggleBtn.addEventListener('click', function () {
+          const nextShowDiagram = !wrapper.classList.contains('show-diagram');
+          wrapper.classList.toggle('show-diagram', nextShowDiagram);
+          wrapper.setAttribute('data-user-mode', nextShowDiagram ? 'diagram' : 'code');
+          toggleBtn.textContent = nextShowDiagram ? 'Code' : 'Diagram';
+        });
+
+        bar.appendChild(spacer);
+        bar.appendChild(toggleBtn);
+        bar.appendChild(copyBtn);
+        wrapper.insertBefore(bar, sourcePre);
+        wrapper.insertBefore(canvas, sourcePre);
+      } else if (entry.error) {
+        wrapper.classList.remove('show-diagram');
+        const status = document.createElement('span');
+        status.textContent = 'Render error';
+        bar.appendChild(status);
+        bar.appendChild(spacer);
+        const errBox = document.createElement('div');
+        errBox.className = 'puml-embed-error';
+        errBox.textContent = entry.error;
+        wrapper.insertBefore(bar, sourcePre);
+        wrapper.insertBefore(errBox, sourcePre);
+      } else if (entry.pending) {
+        wrapper.classList.remove('show-diagram');
+        const status = document.createElement('span');
+        status.className = 'puml-embed-pending';
+        status.textContent = 'Rendering PlantUML…';
+        bar.appendChild(status);
+        bar.appendChild(spacer);
+        wrapper.insertBefore(bar, sourcePre);
+      }
+    });
+  };
+
+  window.loadMarkdownFromURL = async function (url, preserveScroll, embedUrl) {
     const start = performance.now();
     const prevScrollY = window.scrollY;
     const root = document.getElementById('md-root');
@@ -214,6 +419,7 @@
       const resp = await fetch(url, { cache: 'no-store' });
       const text = await resp.text();
       root.innerHTML = renderMarkdownText(text);
+      wrapEmbeddedPlantUMLBlocks(root);
 
       // Assign stable heading slugs for in-document #anchor navigation.
       const usedSlugs = Object.create(null);
@@ -271,6 +477,10 @@
         durationMs: durationMs,
         wordCount: wordCount
       });
+
+      if (embedUrl) {
+        window.loadEmbeddedPlantUMLFromURL(embedUrl);
+      }
     } catch (err) {
       root.textContent = 'Failed to render Markdown: ' + (err && err.message ? err.message : String(err));
     }

@@ -665,6 +665,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                         _webPreviewRevision++;
                         OnPropertyChanged(nameof(SyntaxError));
                         OnPropertyChanged(nameof(WebPreviewRevision));
+                        if (mode == DiagramDocumentMode.Markdown)
+                        {
+                            ScheduleMarkdownEmbeddedPlantUmlRender(sourceSnapshot, _currentFilePath);
+                        }
                     }
                 });
             }
@@ -3092,6 +3096,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
             {
                 _webPreviewRevision++;
                 OnPropertyChanged(nameof(WebPreviewRevision));
+                if (detectedMode == DiagramDocumentMode.Markdown)
+                {
+                    ScheduleMarkdownEmbeddedPlantUmlRender(code, filePath);
+                }
             }
         }
     }

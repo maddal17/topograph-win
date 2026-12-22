@@ -15,6 +15,7 @@ public partial class MarkdownPreviewControl : UserControl
     private bool _isInitialized;
     private bool _isLoaded;
     private ulong _lastRevision = ulong.MaxValue;
+    private ulong _lastEmbedRevision = ulong.MaxValue;
     private string _lastDocIdentity = string.Empty;
     private int _lastZoom = 100;
     private CanvasBackdrop _lastBackdrop = CanvasBackdrop.Grid;
@@ -22,6 +23,8 @@ public partial class MarkdownPreviewControl : UserControl
     private Guid _lastReloadNonce;
 
     private string _pendingMarkdown = string.Empty;
+    private string _pendingEmbeddedJson = "[]";
+    private ulong _pendingEmbedRevision;
     private string? _pendingDocumentPath;
     private string _pendingDocIdentity = string.Empty;
     private ulong _pendingRevision;
@@ -31,6 +34,7 @@ public partial class MarkdownPreviewControl : UserControl
 
     public event Action<int, int>? Rendered;
     public event Action<int>? ZoomChangedFromViewport;
+    public event Action<string, string>? CopyTextRequested;
 
     public MarkdownPreviewControl()
     {
@@ -90,12 +94,17 @@ public partial class MarkdownPreviewControl : UserControl
         ulong revision,
         int zoomPercent,
         CanvasBackdrop backdrop,
-        Guid reloadNonce)
+        Guid reloadNonce,
+        string embeddedPlantUmlJson = "[]",
+        ulong embeddedRevision = 0)
     {
         bool switchedDoc = _lastDocIdentity != docIdentity;
         bool revChanged = _lastRevision != revision;
+        bool embedChanged = _lastEmbedRevision != embeddedRevision;
 
         _pendingMarkdown = markdown ?? string.Empty;
+        Interlocked.Exchange(ref _pendingEmbeddedJson, string.IsNullOrEmpty(embeddedPlantUmlJson) ? "[]" : embeddedPlantUmlJson);
+        _pendingEmbedRevision = embeddedRevision;
         _pendingDocumentPath = documentPath;
         _pendingDocIdentity = docIdentity;
         _pendingRevision = revision;
@@ -134,8 +143,21 @@ public partial class MarkdownPreviewControl : UserControl
         {
             _lastDocIdentity = docIdentity;
             _lastRevision = revision;
+            _lastEmbedRevision = embeddedRevision;
             LoadDocument(preserveScroll: !switchedDoc);
         }
+        else if (embedChanged)
+        {
+            _lastEmbedRevision = embeddedRevision;
+            RefreshEmbeddedPlantUml();
+        }
+    }
+
+    public async Task<int> InspectEmbeddedPlantUmlCountAsync()
+    {
+        if (!_isLoaded || WebView.CoreWebView2 is null) return 0;
+        var res = await WebView.ExecuteScriptAsync("document.querySelectorAll('.puml-embed .puml-embed-canvas svg').length");
+        return int.TryParse(res?.Trim(), out int count) ? count : 0;
     }
 
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -153,8 +175,16 @@ public partial class MarkdownPreviewControl : UserControl
     {
         if (!_isLoaded || WebView.CoreWebView2 is null) return;
         var url = $"https://{VirtualHost}/doc.md?rev={_pendingRevision}";
+        var embedUrl = $"https://{VirtualHost}/doc-embeds.json?rev={_pendingEmbedRevision}";
         var preserve = preserveScroll ? "true" : "false";
-        _ = WebView.ExecuteScriptAsync($"window.loadMarkdownFromURL('{url}', {preserve});");
+        _ = WebView.ExecuteScriptAsync($"window.loadMarkdownFromURL('{url}', {preserve}, '{embedUrl}');");
+    }
+
+    private void RefreshEmbeddedPlantUml()
+    {
+        if (!_isLoaded || WebView.CoreWebView2 is null) return;
+        var embedUrl = $"https://{VirtualHost}/doc-embeds.json?rev={_pendingEmbedRevision}";
+        _ = WebView.ExecuteScriptAsync($"window.loadEmbeddedPlantUMLFromURL('{embedUrl}');");
     }
 
     private void ApplyBackdrop(CanvasBackdrop backdrop)
@@ -188,6 +218,18 @@ public partial class MarkdownPreviewControl : UserControl
                 200,
                 "OK",
                 "Content-Type: text/markdown; charset=utf-8\r\nCache-Control: no-store");
+            return;
+        }
+
+        if (path.StartsWith("/doc-embeds.json", StringComparison.OrdinalIgnoreCase))
+        {
+            var json = Volatile.Read(ref _pendingEmbeddedJson) ?? "[]";
+            var ms = new MemoryStream(Encoding.UTF8.GetBytes(json));
+            e.Response = WebView.CoreWebView2.Environment.CreateWebResourceResponse(
+                ms,
+                200,
+                "OK",
+                "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store");
             return;
         }
 
@@ -258,6 +300,12 @@ public partial class MarkdownPreviewControl : UserControl
                 int ms = payload.TryGetProperty("durationMs", out var msEl) ? msEl.GetInt32() : 1;
                 int words = payload.TryGetProperty("wordCount", out var wEl) ? wEl.GetInt32() : 0;
                 Rendered?.Invoke(ms, words);
+            }
+            else if (type == "copyText" && payload.ValueKind == JsonValueKind.Object)
+            {
+                var text = payload.TryGetProperty("text", out var tEl) ? (tEl.GetString() ?? string.Empty) : string.Empty;
+                var label = payload.TryGetProperty("label", out var lEl) ? (lEl.GetString() ?? "text") : "text";
+                if (text.Length > 0) CopyTextRequested?.Invoke(text, label);
             }
             else if (type == "zoomChanged" && payload.ValueKind == JsonValueKind.Number)
             {

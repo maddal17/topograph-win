@@ -75,7 +75,35 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
     private readonly HttpClient _httpClient;
     private Process? _serverProcess;
     private int? _serverPort;
+    private int? _serverPid;
     private int _disposed;
+
+    private static readonly object RegistryLock = new();
+    private static readonly List<PlantUmlRenderService> ActiveServices = [];
+
+    private sealed record RecordedPicoWebPid(int ChildPid, int ParentPid, int Port, long StartedAtUnixSeconds);
+
+    private static string PidRegistryPath =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Topograph", "picoweb-pids.json");
+
+    public int? ActiveServerPid
+    {
+        get
+        {
+            int? pid;
+            lock (RegistryLock) pid = _serverPid;
+            if (pid is not int p) return null;
+            try
+            {
+                using var proc = Process.GetProcessById(p);
+                return proc.HasExited ? null : p;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
 
     private sealed record RuntimePaths(string JavaPath, string JarPath, string? DotPath);
 
@@ -90,6 +118,181 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
         {
             Timeout = TimeSpan.FromSeconds(20)
         };
+        lock (RegistryLock) ActiveServices.Add(this);
+    }
+
+    public void TerminateSynchronously()
+    {
+        Process? proc;
+        int? pid;
+        lock (RegistryLock)
+        {
+            proc = _serverProcess;
+            pid = _serverPid;
+            _serverProcess = null;
+            _serverPort = null;
+            _serverPid = null;
+        }
+        KillProcessAndRemoveRecord(proc, pid);
+    }
+
+    public static void TerminateAllActiveSynchronously()
+    {
+        List<PlantUmlRenderService> snapshot;
+        lock (RegistryLock) snapshot = [.. ActiveServices];
+        foreach (var svc in snapshot)
+        {
+            try { svc.TerminateSynchronously(); }
+            catch { }
+        }
+    }
+
+    public static int CleanupOrphanedPicoWebProcesses()
+    {
+        int killed = 0;
+        var records = LoadPidRecords();
+        if (records.Count == 0) return 0;
+
+        var surviving = new List<RecordedPicoWebPid>();
+        int myPid = Environment.ProcessId;
+        foreach (var rec in records)
+        {
+            if (rec.ParentPid == myPid)
+            {
+                surviving.Add(rec);
+                continue;
+            }
+
+            bool parentAlive = IsProcessAlive(rec.ParentPid, rec.StartedAtUnixSeconds);
+            if (parentAlive)
+            {
+                surviving.Add(rec);
+                continue;
+            }
+
+            try
+            {
+                using var child = Process.GetProcessById(rec.ChildPid);
+                if (!child.HasExited && child.ProcessName.Contains("java", StringComparison.OrdinalIgnoreCase))
+                {
+                    child.Kill(entireProcessTree: true);
+                    child.WaitForExit(1500);
+                    killed++;
+                }
+            }
+            catch
+            {
+                // Already exited or inaccessible
+            }
+        }
+        SavePidRecords(surviving);
+        return killed;
+    }
+
+    private static bool IsProcessAlive(int pid, long recordedStartUnix)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            if (p.HasExited) return false;
+            try
+            {
+                var startUnix = new DateTimeOffset(p.StartTime.ToUniversalTime()).ToUnixTimeSeconds();
+                // If PID was reused after the record was written, treat original parent as dead
+                if (startUnix > recordedStartUnix + 5) return false;
+            }
+            catch { }
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private static void KillProcessAndRemoveRecord(Process? proc, int? pid)
+    {
+        if (proc is not null)
+        {
+            try
+            {
+                if (!proc.HasExited)
+                {
+                    proc.Kill(entireProcessTree: true);
+                    proc.WaitForExit(2000);
+                }
+            }
+            catch { }
+            finally
+            {
+                try { proc.Dispose(); } catch { }
+            }
+        }
+        else if (pid is int p)
+        {
+            try
+            {
+                using var fallback = Process.GetProcessById(p);
+                if (!fallback.HasExited && fallback.ProcessName.Contains("java", StringComparison.OrdinalIgnoreCase))
+                {
+                    fallback.Kill(entireProcessTree: true);
+                    fallback.WaitForExit(2000);
+                }
+            }
+            catch { }
+        }
+
+        if (pid is int removePid)
+            RemovePidRecord(removePid);
+    }
+
+    private static void AppendPidRecord(int childPid, int port)
+    {
+        lock (RegistryLock)
+        {
+            var records = LoadPidRecords();
+            records.RemoveAll(r => r.ChildPid == childPid);
+            records.Add(new RecordedPicoWebPid(childPid, Environment.ProcessId, port, DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+            SavePidRecords(records);
+        }
+    }
+
+    private static void RemovePidRecord(int childPid)
+    {
+        lock (RegistryLock)
+        {
+            var records = LoadPidRecords();
+            if (records.RemoveAll(r => r.ChildPid == childPid) > 0)
+                SavePidRecords(records);
+        }
+    }
+
+    private static List<RecordedPicoWebPid> LoadPidRecords()
+    {
+        try
+        {
+            if (!File.Exists(PidRegistryPath)) return [];
+            var json = File.ReadAllText(PidRegistryPath, Encoding.UTF8);
+            return System.Text.Json.JsonSerializer.Deserialize<List<RecordedPicoWebPid>>(json) ?? [];
+        }
+        catch { return []; }
+    }
+
+    private static void SavePidRecords(List<RecordedPicoWebPid> records)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(PidRegistryPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            if (records.Count == 0 && File.Exists(PidRegistryPath))
+            {
+                File.Delete(PidRegistryPath);
+                return;
+            }
+            var json = System.Text.Json.JsonSerializer.Serialize(records);
+            File.WriteAllText(PidRegistryPath, json, Encoding.UTF8);
+        }
+        catch { }
     }
 
     public async Task ShutdownAsync()
@@ -109,6 +312,7 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        lock (RegistryLock) ActiveServices.Remove(this);
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -124,10 +328,21 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
 
     private async Task TerminateServerAsync()
     {
-        var proc = _serverProcess;
-        _serverProcess = null;
-        _serverPort = null;
-        if (proc is null) return;
+        Process? proc;
+        int? pid;
+        lock (RegistryLock)
+        {
+            proc = _serverProcess;
+            pid = _serverPid;
+            _serverProcess = null;
+            _serverPort = null;
+            _serverPid = null;
+        }
+        if (proc is null)
+        {
+            if (pid is int p) RemovePidRecord(p);
+            return;
+        }
 
         try
         {
@@ -152,6 +367,7 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
         finally
         {
             proc.Dispose();
+            if (pid is int p) RemovePidRecord(p);
         }
     }
 
@@ -604,8 +820,13 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
             throw PlantUmlServiceException.StartupFailed("Failed to launch java process.");
         }
 
-        _serverProcess = proc;
-        _serverPort = port;
+        lock (RegistryLock)
+        {
+            _serverProcess = proc;
+            _serverPort = port;
+            _serverPid = proc.Id;
+        }
+        AppendPidRecord(proc.Id, port);
 
         var errBuffer = new StringBuilder();
         _ = Task.Run(async () =>

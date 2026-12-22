@@ -9,6 +9,7 @@ namespace Topograph.App.ViewModels;
 public enum SidebarTab
 {
     Files,
+    Search,
     Git,
     Database
 }

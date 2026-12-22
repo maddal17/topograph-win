@@ -25,6 +25,17 @@ public partial class CodeEditorControl : UserControl
     private CompletionWindow? _completionWindow;
     private readonly SyntaxColorizer _colorizer;
     private readonly ErrorLineBackgroundRenderer _errorRenderer;
+    private readonly FindMatchBackgroundRenderer _findRenderer;
+    private readonly List<(int Start, int Length)> _findMatches = [];
+    private int _activeFindMatchIndex = -1;
+
+    public bool IsFindBarOpen => FindReplaceBar.Visibility == Visibility.Visible;
+    public string FindQuery { get => FindQueryBox.Text; set { FindQueryBox.Text = value ?? string.Empty; RebuildFindMatches(selectNearest: true); } }
+    public string ReplaceText { get => ReplaceTextBox.Text; set => ReplaceTextBox.Text = value ?? string.Empty; }
+    public int FindMatchCount => _findMatches.Count;
+    public bool FindCaseSensitive { get => FindCaseToggle.IsChecked == true; set { FindCaseToggle.IsChecked = value; RebuildFindMatches(selectNearest: true); } }
+    public bool FindWholeWord { get => FindWordToggle.IsChecked == true; set { FindWordToggle.IsChecked = value; RebuildFindMatches(selectNearest: true); } }
+    public bool FindUseRegex { get => FindRegexToggle.IsChecked == true; set { FindRegexToggle.IsChecked = value; RebuildFindMatches(selectNearest: true); } }
 
     public event Action<string>? TextEdited;
     public event Action<int, int>? CursorPositionChanged;
@@ -38,9 +49,11 @@ public partial class CodeEditorControl : UserControl
 
         _colorizer = new SyntaxColorizer(() => _documentMode, () => _jsonDataFlavor, () => StudioThemePalette.For(_theme));
         _errorRenderer = new ErrorLineBackgroundRenderer(() => _errorLine);
+        _findRenderer = new FindMatchBackgroundRenderer(() => _findMatches, () => _activeFindMatchIndex);
 
         Editor.TextArea.TextView.LineTransformers.Add(_colorizer);
         Editor.TextArea.TextView.BackgroundRenderers.Add(_errorRenderer);
+        Editor.TextArea.TextView.BackgroundRenderers.Add(_findRenderer);
 
         Editor.Options.IndentationSize = 2;
         Editor.Options.ConvertTabsToSpaces = true;
@@ -145,6 +158,218 @@ public partial class CodeEditorControl : UserControl
         _completionWindow = null;
     }
 
+    public void Undo() => Editor.Undo();
+    public void Redo() => Editor.Redo();
+    public void Cut() => Editor.Cut();
+    public void Copy() => Editor.Copy();
+    public void Paste() => Editor.Paste();
+    public void SelectAll() => Editor.SelectAll();
+
+    public void OpenFind(bool showReplace = false)
+    {
+        FindReplaceBar.Visibility = Visibility.Visible;
+        ReplaceRowPanel.Visibility = showReplace ? Visibility.Visible : Visibility.Collapsed;
+        ToggleReplaceRowBtn.Content = showReplace ? "▴" : "▾";
+
+        var sel = Editor.SelectedText;
+        if (!string.IsNullOrEmpty(sel) && !sel.Contains('\n') && !sel.Contains('\r'))
+            FindQueryBox.Text = sel;
+
+        RebuildFindMatches(selectNearest: false);
+        FindQueryBox.Focus();
+        FindQueryBox.SelectAll();
+    }
+
+    public void CloseFind()
+    {
+        FindReplaceBar.Visibility = Visibility.Collapsed;
+        ReplaceRowPanel.Visibility = Visibility.Collapsed;
+        _findMatches.Clear();
+        _activeFindMatchIndex = -1;
+        FindMatchCountText.Text = string.Empty;
+        Editor.TextArea.TextView.Redraw();
+        Editor.Focus();
+    }
+
+    public void FindNext()
+    {
+        if (!IsFindBarOpen) { OpenFind(false); return; }
+        if (_findMatches.Count == 0) RebuildFindMatches(selectNearest: false);
+        if (_findMatches.Count == 0) return;
+        _activeFindMatchIndex = (_activeFindMatchIndex + 1) % _findMatches.Count;
+        SelectActiveFindMatch();
+    }
+
+    public void FindPrevious()
+    {
+        if (!IsFindBarOpen) { OpenFind(false); return; }
+        if (_findMatches.Count == 0) RebuildFindMatches(selectNearest: false);
+        if (_findMatches.Count == 0) return;
+        _activeFindMatchIndex = _activeFindMatchIndex <= 0 ? _findMatches.Count - 1 : _activeFindMatchIndex - 1;
+        SelectActiveFindMatch();
+    }
+
+    public void ReplaceCurrent()
+    {
+        if (_findMatches.Count == 0) return;
+        if (_activeFindMatchIndex < 0 || _activeFindMatchIndex >= _findMatches.Count)
+            _activeFindMatchIndex = 0;
+
+        var (start, len) = _findMatches[_activeFindMatchIndex];
+        var replacement = ReplaceTextBox.Text ?? string.Empty;
+        if (FindUseRegex && BuildFindRegex() is { } rx)
+        {
+            var matched = Editor.Document.GetText(start, len);
+            replacement = rx.Replace(matched, replacement, 1);
+        }
+        Editor.Document.Replace(start, len, replacement);
+        RebuildFindMatches(selectNearest: false);
+        if (_findMatches.Count > 0)
+        {
+            _activeFindMatchIndex = Math.Clamp(_activeFindMatchIndex, 0, _findMatches.Count - 1);
+            SelectActiveFindMatch();
+        }
+    }
+
+    public void ReplaceAll()
+    {
+        var rx = BuildFindRegex();
+        if (rx is null) return;
+        var text = Editor.Document.Text;
+        var replacement = ReplaceTextBox.Text ?? string.Empty;
+        var updated = FindUseRegex
+            ? rx.Replace(text, replacement)
+            : rx.Replace(text, _ => replacement);
+        if (!string.Equals(text, updated, StringComparison.Ordinal))
+        {
+            Editor.Document.Replace(0, Editor.Document.TextLength, updated);
+            RebuildFindMatches(selectNearest: false);
+        }
+    }
+
+    private System.Text.RegularExpressions.Regex? BuildFindRegex()
+    {
+        var q = FindQueryBox.Text;
+        if (string.IsNullOrEmpty(q)) return null;
+        try
+        {
+            var basePat = FindUseRegex ? q : System.Text.RegularExpressions.Regex.Escape(q);
+            var pat = FindWholeWord ? $@"\b(?:{basePat})\b" : basePat;
+            var opts = FindCaseSensitive ? System.Text.RegularExpressions.RegexOptions.None : System.Text.RegularExpressions.RegexOptions.IgnoreCase;
+            return new System.Text.RegularExpressions.Regex(pat, opts, TimeSpan.FromMilliseconds(250));
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void RebuildFindMatches(bool selectNearest)
+    {
+        _findMatches.Clear();
+        _activeFindMatchIndex = -1;
+        var q = FindQueryBox.Text;
+        if (string.IsNullOrEmpty(q) || Editor.Document is null)
+        {
+            FindMatchCountText.Text = string.Empty;
+            Editor.TextArea.TextView.Redraw();
+            return;
+        }
+
+        var rx = BuildFindRegex();
+        if (rx is null)
+        {
+            FindMatchCountText.Text = "Regex!";
+            FindMatchCountText.SetResourceReference(TextBlock.ForegroundProperty, "AccentDangerBrush");
+            Editor.TextArea.TextView.Redraw();
+            return;
+        }
+
+        try
+        {
+            var text = Editor.Document.Text;
+            foreach (System.Text.RegularExpressions.Match m in rx.Matches(text))
+            {
+                if (!m.Success || m.Length <= 0) continue;
+                _findMatches.Add((m.Index, m.Length));
+                if (_findMatches.Count >= 5000) break;
+            }
+        }
+        catch { }
+
+        if (_findMatches.Count == 0)
+        {
+            FindMatchCountText.Text = "0 / 0";
+            FindMatchCountText.SetResourceReference(TextBlock.ForegroundProperty, "AccentAmberBrush");
+        }
+        else
+        {
+            int caret = Editor.CaretOffset;
+            _activeFindMatchIndex = _findMatches.FindIndex(m => m.Start >= caret);
+            if (_activeFindMatchIndex < 0) _activeFindMatchIndex = 0;
+            FindMatchCountText.Text = $"{_activeFindMatchIndex + 1} / {_findMatches.Count}";
+            FindMatchCountText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
+            if (selectNearest) SelectActiveFindMatch();
+        }
+        Editor.TextArea.TextView.Redraw();
+    }
+
+    private void SelectActiveFindMatch()
+    {
+        if (_activeFindMatchIndex < 0 || _activeFindMatchIndex >= _findMatches.Count) return;
+        var (start, len) = _findMatches[_activeFindMatchIndex];
+        Editor.Select(start, len);
+        var loc = Editor.Document.GetLocation(start);
+        Editor.ScrollTo(loc.Line, loc.Column);
+        FindMatchCountText.Text = $"{_activeFindMatchIndex + 1} / {_findMatches.Count}";
+        Editor.TextArea.TextView.Redraw();
+    }
+
+    private void OnFindQueryChanged(object sender, TextChangedEventArgs e) => RebuildFindMatches(selectNearest: false);
+    private void OnFindOptionChanged(object sender, RoutedEventArgs e) => RebuildFindMatches(selectNearest: false);
+    private void OnFindNextClick(object sender, RoutedEventArgs e) => FindNext();
+    private void OnFindPrevClick(object sender, RoutedEventArgs e) => FindPrevious();
+    private void OnCloseFindClick(object sender, RoutedEventArgs e) => CloseFind();
+    private void OnReplaceCurrentClick(object sender, RoutedEventArgs e) => ReplaceCurrent();
+    private void OnReplaceAllClick(object sender, RoutedEventArgs e) => ReplaceAll();
+
+    private void OnToggleReplaceRowClick(object sender, RoutedEventArgs e)
+    {
+        bool show = ReplaceRowPanel.Visibility != Visibility.Visible;
+        ReplaceRowPanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ToggleReplaceRowBtn.Content = show ? "▴" : "▾";
+        if (show) ReplaceTextBox.Focus();
+    }
+
+    private void OnFindQueryKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift) FindPrevious();
+            else FindNext();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseFind();
+        }
+    }
+
+    private void OnReplaceKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            ReplaceCurrent();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseFind();
+        }
+    }
+
     public void RefreshTheme()
     {
         _lastEffectiveDark = _theme.IsEffectivelyDark();
@@ -167,6 +392,7 @@ public partial class CodeEditorControl : UserControl
     private void OnEditorTextChanged(object? sender, EventArgs e)
     {
         if (_isApplyingExternalUpdate) return;
+        if (IsFindBarOpen) RebuildFindMatches(selectNearest: false);
         TextEdited?.Invoke(Editor.Text);
     }
 
@@ -312,6 +538,37 @@ public partial class CodeEditorControl : UserControl
                 {
                     element.TextRunProperties.SetForegroundBrush(new SolidColorBrush(color));
                 });
+            }
+        }
+    }
+
+    private sealed class FindMatchBackgroundRenderer(
+        Func<List<(int Start, int Length)>> getMatches,
+        Func<int> getActiveIndex) : IBackgroundRenderer
+    {
+        public KnownLayer Layer => KnownLayer.Selection;
+
+        public void Draw(TextView textView, DrawingContext drawingContext)
+        {
+            var matches = getMatches();
+            if (matches.Count == 0 || textView.Document is null) return;
+            int active = getActiveIndex();
+            var docLen = textView.Document.TextLength;
+
+            var passiveBrush = new SolidColorBrush(Color.FromArgb(65, 250, 204, 21));
+            var activeBrush = new SolidColorBrush(Color.FromArgb(125, 249, 115, 22));
+            passiveBrush.Freeze();
+            activeBrush.Freeze();
+
+            for (int i = 0; i < matches.Count; i++)
+            {
+                var (start, len) = matches[i];
+                if (start < 0 || start + len > docLen || len <= 0) continue;
+                var seg = new TextSegment { StartOffset = start, Length = len };
+                var rects = BackgroundGeometryBuilder.GetRectsForSegment(textView, seg);
+                var brush = i == active ? activeBrush : passiveBrush;
+                foreach (var r in rects)
+                    drawingContext.DrawRectangle(brush, null, r);
             }
         }
     }

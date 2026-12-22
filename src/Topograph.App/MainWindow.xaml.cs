@@ -33,6 +33,8 @@ public partial class MainWindow : Window
     internal Controls.SwaggerPreviewControl SwaggerPreviewControl => SwaggerPreview;
     internal Controls.JsonDataPreviewControl JsonDataPreviewControl => JsonDataPreview;
     internal Controls.DatabaseNavigatorSidebarControl DatabaseNavigatorControl => DatabaseNavigator;
+    internal Controls.WorkspaceSearchSidebarControl WorkspaceSearchSidebarControl => WorkspaceSearchSidebar;
+    internal Controls.CodeEditorControl CodeEditorControlPanel => CodeEditor;
     internal Controls.PgWorkbenchResultsControl PgResultsControlPanel => PgResultsControl;
     internal Controls.ComparePreviewControl ComparePreviewControl => ComparePreview;
     internal Controls.WelcomeStartControl WelcomeStartControl => WelcomeStart;
@@ -222,6 +224,7 @@ public partial class MainWindow : Window
     private void WireControls()
     {
         SidebarControl.Bind(_vm);
+        WorkspaceSearchSidebar.Bind(_vm);
         DatabaseNavigator.Bind(_vm);
         DatabaseNavigator.OpenSettingsRequested += () => _vm.OpenSettings();
         PgResultsControl.Bind(_vm);
@@ -249,6 +252,7 @@ public partial class MainWindow : Window
 
         MarkdownPreview.Rendered += (ms, words) => RunOnUi(() => _vm.HandleMarkdownRendered(ms, words));
         MarkdownPreview.ZoomChangedFromViewport += z => RunOnUi(() => _vm.ZoomPercent = z);
+        MarkdownPreview.CopyTextRequested += (text, label) => RunOnUi(() => _vm.CopyTextWithStatus(text, label));
 
         SwaggerPreview.Rendered += (ms, ep, title) => RunOnUi(() => _vm.HandleSwaggerRendered(ms, ep, title));
         SwaggerPreview.ErrorOccurred += (line, msg) => RunOnUi(() => _vm.HandleSwaggerError(line, msg));
@@ -329,12 +333,18 @@ public partial class MainWindow : Window
         AddShortcut(Key.D9, ModifierKeys.Control, () => _vm.ZoomToFit());
         AddShortcut(Key.D, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.OpenCompareFilePanel());
         AddShortcut(Key.D, ModifierKeys.Control | ModifierKeys.Alt, () => _vm.CompareActiveWithGitHead());
+        AddShortcut(Key.F, ModifierKeys.Control, () => CodeEditor.OpenFind(showReplace: false));
+        AddShortcut(Key.H, ModifierKeys.Control, () => CodeEditor.OpenFind(showReplace: true));
+        AddShortcut(Key.F3, ModifierKeys.None, () => CodeEditor.FindNext());
+        AddShortcut(Key.F3, ModifierKeys.Shift, () => CodeEditor.FindPrevious());
+        AddShortcut(Key.F, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.ShowWorkspaceSearchSidebar());
         AddShortcut(Key.G, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.ToggleGitSidebarFromStatusBar());
         AddShortcut(Key.B, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.ToggleActivityTab(SidebarTab.Database));
         AddShortcut(Key.F11, ModifierKeys.None, () => _vm.ToggleDiagramFullScreen());
         AddShortcut(Key.Escape, ModifierKeys.None, () =>
         {
-            if (_vm.IsDiagramFullScreen) _vm.ToggleDiagramFullScreen();
+            if (CodeEditor.IsFindBarOpen) CodeEditor.CloseFind();
+            else if (_vm.IsDiagramFullScreen) _vm.ToggleDiagramFullScreen();
         });
     }
 
@@ -370,7 +380,7 @@ public partial class MainWindow : Window
 
         // Activity Bar states
         SetToggleHighlight(ActivityFilesBtn, _vm.IsSidebarVisible && _vm.SidebarTab == SidebarTab.Files);
-        SetToggleHighlight(ActivitySearchBtn, false);
+        SetToggleHighlight(ActivitySearchBtn, _vm.IsSidebarVisible && _vm.SidebarTab == SidebarTab.Search);
         SetToggleHighlight(ActivityGitBtn, _vm.IsSidebarVisible && _vm.SidebarTab == SidebarTab.Git);
         SetToggleHighlight(ActivityDatabaseBtn, _vm.IsSidebarVisible && _vm.SidebarTab == SidebarTab.Database);
         int gitCount = _vm.IsGitRepository ? _vm.GitWorkingChangesCount : 0;
@@ -767,7 +777,9 @@ public partial class MainWindow : Window
                     _vm.WebPreviewRevision,
                     _vm.ZoomPercent,
                     _vm.CanvasBackdrop,
-                    _vm.PreviewReloadNonce);
+                    _vm.PreviewReloadNonce,
+                    _vm.MarkdownEmbeddedPlantUmlJson,
+                    _vm.MarkdownEmbeddedPlantUmlRevision);
             }
             else if (isSwagger)
             {
@@ -961,7 +973,9 @@ public partial class MainWindow : Window
         {
             bool s = _vm.IsSidebarVisible;
             bool showDb = s && _vm.SidebarTab == SidebarTab.Database;
-            SidebarControl.Visibility = (s && !showDb) ? Visibility.Visible : Visibility.Collapsed;
+            bool showSearch = s && _vm.SidebarTab == SidebarTab.Search;
+            SidebarControl.Visibility = (s && !showDb && !showSearch) ? Visibility.Visible : Visibility.Collapsed;
+            WorkspaceSearchSidebar.Visibility = showSearch ? Visibility.Visible : Visibility.Collapsed;
             DatabaseNavigator.Visibility = showDb ? Visibility.Visible : Visibility.Collapsed;
             SidebarCol.MinWidth = s ? 220 : 0;
             SidebarCol.Width = s ? new GridLength(_vm.SidebarWidth) : new GridLength(0);
@@ -991,7 +1005,9 @@ public partial class MainWindow : Window
         bool below = !fullScreen && (_vm.DiagramPlacement == DiagramPlacement.Below || isSqlConsoleMode);
 
         bool showDbNav = sPane && _vm.SidebarTab == SidebarTab.Database;
-        SidebarControl.Visibility = (sPane && !showDbNav) ? Visibility.Visible : Visibility.Collapsed;
+        bool showSearchNav = sPane && _vm.SidebarTab == SidebarTab.Search;
+        SidebarControl.Visibility = (sPane && !showDbNav && !showSearchNav) ? Visibility.Visible : Visibility.Collapsed;
+        WorkspaceSearchSidebar.Visibility = showSearchNav ? Visibility.Visible : Visibility.Collapsed;
         DatabaseNavigator.Visibility = showDbNav ? Visibility.Visible : Visibility.Collapsed;
         SidebarCol.MinWidth = sPane ? 220 : 0;
         SidebarCol.Width = sPane ? new GridLength(_vm.SidebarWidth) : new GridLength(0);
@@ -1227,11 +1243,19 @@ public partial class MainWindow : Window
     private void OnTogglePlacementClick(object sender, RoutedEventArgs e) => _vm.ToggleDiagramPlacement();
     private void OnToggleFullScreenClick(object sender, RoutedEventArgs e) => _vm.ToggleDiagramFullScreen();
     private void OnActivityFilesClick(object sender, RoutedEventArgs e) => _vm.ToggleActivityTab(SidebarTab.Files);
-    private void OnActivitySearchClick(object sender, RoutedEventArgs e)
-    {
-        if (_vm.WorkspaceFolderPath is not null) _vm.OpenQuickOpen();
-        else _vm.OpenDocumentPanel();
-    }
+    private void OnEditUndoClick(object sender, RoutedEventArgs e) => CodeEditor.Undo();
+    private void OnEditRedoClick(object sender, RoutedEventArgs e) => CodeEditor.Redo();
+    private void OnEditCutClick(object sender, RoutedEventArgs e) => CodeEditor.Cut();
+    private void OnEditCopyClick(object sender, RoutedEventArgs e) => CodeEditor.Copy();
+    private void OnEditPasteClick(object sender, RoutedEventArgs e) => CodeEditor.Paste();
+    private void OnEditSelectAllClick(object sender, RoutedEventArgs e) => CodeEditor.SelectAll();
+    private void OnEditFindClick(object sender, RoutedEventArgs e) => CodeEditor.OpenFind(showReplace: false);
+    private void OnEditReplaceClick(object sender, RoutedEventArgs e) => CodeEditor.OpenFind(showReplace: true);
+    private void OnEditFindNextClick(object sender, RoutedEventArgs e) => CodeEditor.FindNext();
+    private void OnEditFindPrevClick(object sender, RoutedEventArgs e) => CodeEditor.FindPrevious();
+    private void OnEditFindInWorkspaceClick(object sender, RoutedEventArgs e) => _vm.ShowWorkspaceSearchSidebar();
+
+    private void OnActivitySearchClick(object sender, RoutedEventArgs e) => _vm.ShowWorkspaceSearchSidebar();
     private void OnActivityGitClick(object sender, RoutedEventArgs e) => _vm.ToggleActivityTab(SidebarTab.Git);
     private void OnGitRefreshClick(object sender, RoutedEventArgs e) => _vm.RefreshGitStatus();
     private void OnGitStageAllClick(object sender, RoutedEventArgs e) => _vm.GitStageAll();

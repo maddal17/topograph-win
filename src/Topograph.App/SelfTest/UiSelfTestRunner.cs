@@ -774,6 +774,92 @@ internal static class UiSelfTestRunner
 
                 return $"JSON ({origNodes} nodes, minify/format OK), YAML, HTTP, EF snapshot->ER ({efW}x{efH}), SQL Console formatters, DB Navigator ({vm.PgDockerStatus.Message}) OK";
             });
+
+            // 15. Editor Find/Replace, Workspace Search & Embedded PlantUML in Markdown
+            await RunSection("15. Find/Replace, Workspace Search & Embedded PUML", async () =>
+            {
+                var embedMdPath = Path.Combine(workspaceDir, "embedded-arch.md");
+                const string embedMd = """
+                    # Embedded Architecture
+
+                    Overview prose before diagram.
+
+                    ```plantuml
+                    @startuml
+                    Alice -> Bob : Embedded
+                    @enduml
+                    ```
+
+                    End of Embedded notes.
+                    """;
+                File.WriteAllText(embedMdPath, embedMd.Replace("\r\n", "\n", StringComparison.Ordinal), Encoding.UTF8);
+                vm.RefreshWorkspaceTree(silent: true);
+
+                // Open Markdown & wait for embedded PlantUML SVG to render inside WebView2 DOM
+                vm.OpenFile(embedMdPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.Markdown && !vm.IsRendering,
+                    TimeSpan.FromSeconds(15), "Markdown embedded doc load");
+                var embedSw = Stopwatch.StartNew();
+                int embedSvgCount = 0;
+                while (embedSw.Elapsed < TimeSpan.FromSeconds(25))
+                {
+                    embedSvgCount = await window.MarkdownPreviewControl.InspectEmbeddedPlantUmlCountAsync();
+                    if (embedSvgCount >= 1) break;
+                    await PumpDispatcherAsync(120);
+                }
+                AssertTrue(embedSvgCount >= 1, $"Expected >=1 embedded PlantUML SVG inside Markdown WebView2, got {embedSvgCount}");
+
+                // Editor Find & Replace
+                if (!vm.IsTextVisible) vm.ToggleTextPane();
+                await PumpDispatcherAsync(100);
+                var ed = window.CodeEditorControlPanel;
+                ed.OpenFind(showReplace: true);
+                ed.FindQuery = "Embedded";
+                await PumpDispatcherAsync(80);
+                AssertTrue(ed.FindMatchCount >= 2, $"Expected >=2 Find matches for 'Embedded', got {ed.FindMatchCount}");
+                ed.ReplaceText = "InlineDiagram";
+                ed.ReplaceCurrent();
+                await PumpDispatcherAsync(80);
+                AssertTrue(vm.SourceCode.Contains("InlineDiagram", StringComparison.Ordinal), "ReplaceCurrent did not update source");
+                ed.ReplaceAll();
+                await PumpDispatcherAsync(80);
+                AssertTrue(!vm.SourceCode.Contains("Embedded", StringComparison.Ordinal), "ReplaceAll left 'Embedded' behind");
+                ed.CloseFind();
+                AssertTrue(!ed.IsFindBarOpen, "Find bar did not close");
+
+                // Restore clean Markdown
+                vm.UpdateCodeFromEditor(embedMd.Replace("\r\n", "\n", StringComparison.Ordinal));
+                vm.SaveDocument();
+
+                // Workspace Search Sidebar (including unsaved buffer)
+                vm.ShowWorkspaceSearchSidebar();
+                await PumpDispatcherAsync(150);
+                AssertTrue(window.WorkspaceSearchSidebarControl.Visibility == Visibility.Visible, "WorkspaceSearchSidebar must be visible");
+                vm.UpdateCodeFromEditor(embedMd.Replace("\r\n", "\n", StringComparison.Ordinal) + "\nUnsavedPhase1Marker\n");
+                vm.WorkspaceSearchQuery = "UnsavedPhase1Marker";
+                await vm.RunWorkspaceSearchNowAsync();
+                await PumpDispatcherAsync(100);
+                AssertTrue(vm.WorkspaceSearchResult.TotalMatchCount >= 1, "Workspace search must find unsaved buffer marker");
+
+                vm.WorkspaceSearchQuery = "Gateway";
+                await vm.RunWorkspaceSearchNowAsync();
+                await PumpDispatcherAsync(100);
+                AssertTrue(vm.WorkspaceSearchResult.TotalMatchCount >= 1, "Workspace search must find 'Gateway' on disk");
+                var firstFile = vm.WorkspaceSearchResult.Files[0];
+                var firstMatch = firstFile.Matches[0];
+                vm.OpenWorkspaceSearchMatch(firstFile, firstMatch);
+                await PumpDispatcherAsync(120);
+
+                // Restore clean state
+                vm.OpenFile(embedMdPath);
+                vm.UpdateCodeFromEditor(embedMd.Replace("\r\n", "\n", StringComparison.Ordinal));
+                vm.SaveDocument();
+                vm.ClearWorkspaceSearch();
+                vm.ToggleActivityTab(SidebarTab.Files);
+                await PumpDispatcherAsync(100);
+
+                return "Embedded PlantUML SVG in Markdown OK, Editor Find/Replace (Replace+ReplaceAll) OK, Workspace Search (disk+unsaved) OK";
+            });
         }
         finally
         {

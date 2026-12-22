@@ -2,12 +2,73 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:avalon="http://icsharpcode.net/sharpdevelop/avalonedit">
-    <avalon:TextEditor x:Name="Editor"
-                       FontFamily="Cascadia Mono, Consolas, Courier New"
-                       FontSize="13"
-                       ShowLineNumbers="True"
-                       WordWrap="False"
-                       HorizontalScrollBarVisibility="Auto"
-                       VerticalScrollBarVisibility="Auto"
-                       Padding="8,6" />
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- Collapsible Blueprint Find & Replace Bar -->
+        <Border x:Name="FindReplaceBar"
+                Grid.Row="0"
+                Visibility="Collapsed"
+                Background="{DynamicResource ToolbarBgBrush}"
+                BorderBrush="{DynamicResource HairlineBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="8,5">
+            <StackPanel>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="FindMatchCountText"
+                                   FontFamily="Cascadia Mono, Consolas"
+                                   FontSize="10.5"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="6,0,6,0"
+                                   MinWidth="52"
+                                   TextAlignment="Right" />
+                        <ToggleButton x:Name="FindCaseToggle" Content="Aa" Width="26" Height="22" Margin="0,0,3,0" FontFamily="Cascadia Mono, Consolas" FontSize="10" ToolTip="Match Case" Checked="OnFindOptionChanged" Unchecked="OnFindOptionChanged" />
+                        <ToggleButton x:Name="FindWordToggle" Content="ab" Width="26" Height="22" Margin="0,0,3,0" FontFamily="Cascadia Mono, Consolas" FontSize="10" ToolTip="Whole Word" Checked="OnFindOptionChanged" Unchecked="OnFindOptionChanged" />
+                        <ToggleButton x:Name="FindRegexToggle" Content=".*" Width="26" Height="22" Margin="0,0,5,0" FontFamily="Cascadia Mono, Consolas" FontSize="10" ToolTip="Use Regular Expression" Checked="OnFindOptionChanged" Unchecked="OnFindOptionChanged" />
+                        <Button Style="{StaticResource FlatIconButtonStyle}" Content="▲" FontSize="10" Padding="5,2" ToolTip="Previous Match (Shift+F3)" Click="OnFindPrevClick" />
+                        <Button Style="{StaticResource FlatIconButtonStyle}" Content="▼" FontSize="10" Padding="5,2" ToolTip="Next Match (F3)" Click="OnFindNextClick" />
+                        <Button x:Name="ToggleReplaceRowBtn" Style="{StaticResource FlatIconButtonStyle}" Content="▾" FontSize="10" Padding="5,2" ToolTip="Toggle Replace (Ctrl+H)" Click="OnToggleReplaceRowClick" />
+                        <Button Style="{StaticResource FlatIconButtonStyle}" Content="✕" FontSize="11" Padding="5,2" ToolTip="Close Find Bar (Esc)" Click="OnCloseFindClick" />
+                    </StackPanel>
+                    <TextBox x:Name="FindQueryBox"
+                             Style="{StaticResource BlueprintTextBoxStyle}"
+                             FontFamily="Cascadia Mono, Consolas"
+                             FontSize="11.5"
+                             Padding="5,2"
+                             VerticalAlignment="Center"
+                             TextChanged="OnFindQueryChanged"
+                             KeyDown="OnFindQueryKeyDown" />
+                </DockPanel>
+
+                <DockPanel x:Name="ReplaceRowPanel" Visibility="Collapsed" Margin="0,5,0,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                        <Button Style="{StaticResource BlueprintButtonStyle}" Padding="8,2" FontSize="11" Content="Replace" Click="OnReplaceCurrentClick" />
+                        <Button Style="{StaticResource BlueprintButtonStyle}" Padding="8,2" FontSize="11" Margin="4,0,0,0" Content="Replace All" Click="OnReplaceAllClick" />
+                    </StackPanel>
+                    <TextBox x:Name="ReplaceTextBox"
+                             Style="{StaticResource BlueprintTextBoxStyle}"
+                             FontFamily="Cascadia Mono, Consolas"
+                             FontSize="11.5"
+                             Padding="5,2"
+                             VerticalAlignment="Center"
+                             KeyDown="OnReplaceKeyDown" />
+                </DockPanel>
+            </StackPanel>
+        </Border>
+
+        <avalon:TextEditor x:Name="Editor"
+                           Grid.Row="1"
+                           FontFamily="Cascadia Mono, Consolas, Courier New"
+                           FontSize="13"
+                           ShowLineNumbers="True"
+                           WordWrap="False"
+                           HorizontalScrollBarVisibility="Auto"
+                           VerticalScrollBarVisibility="Auto"
+                           Padding="8,6" />
+    </Grid>
 </UserControl>

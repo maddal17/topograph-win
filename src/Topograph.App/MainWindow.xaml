@@ -58,8 +58,27 @@
                 <MenuItem Header="E_xit" InputGestureText="Alt+F4" Click="OnMenuExitClick" />
             </MenuItem>
 
+            <MenuItem Header="_Edit">
+                <MenuItem Header="_Undo" InputGestureText="Ctrl+Z" Click="OnEditUndoClick" />
+                <MenuItem Header="_Redo" InputGestureText="Ctrl+Y" Click="OnEditRedoClick" />
+                <Separator />
+                <MenuItem Header="Cu_t" InputGestureText="Ctrl+X" Click="OnEditCutClick" />
+                <MenuItem Header="_Copy" InputGestureText="Ctrl+C" Click="OnEditCopyClick" />
+                <MenuItem Header="_Paste" InputGestureText="Ctrl+V" Click="OnEditPasteClick" />
+                <MenuItem Header="Select _All" InputGestureText="Ctrl+A" Click="OnEditSelectAllClick" />
+                <Separator />
+                <MenuItem Header="_Find…" InputGestureText="Ctrl+F" Click="OnEditFindClick" />
+                <MenuItem Header="Find and _Replace…" InputGestureText="Ctrl+H" Click="OnEditReplaceClick" />
+                <MenuItem Header="Find _Next" InputGestureText="F3" Click="OnEditFindNextClick" />
+                <MenuItem Header="Find _Previous" InputGestureText="Shift+F3" Click="OnEditFindPrevClick" />
+                <Separator />
+                <MenuItem Header="Find in _Workspace…" InputGestureText="Ctrl+Shift+F" Click="OnEditFindInWorkspaceClick" />
+            </MenuItem>
+
             <MenuItem Header="_View">
                 <MenuItem x:Name="MenuToggleSidebar" Header="Toggle _Files Sidebar" InputGestureText="Ctrl+B" IsCheckable="True" Click="OnToggleSidebarClick" />
+                <MenuItem Header="Toggle _Search Sidebar" InputGestureText="Ctrl+Shift+F" Click="OnEditFindInWorkspaceClick" />
+                <MenuItem Header="Toggle _Database Navigator" InputGestureText="Ctrl+Shift+B" Click="OnActivityDatabaseClick" />
                 <MenuItem x:Name="MenuToggleText" Header="Toggle _Text Pane" InputGestureText="Ctrl+1" IsCheckable="True" Click="OnToggleTextClick" />
                 <MenuItem x:Name="MenuToggleDiagram" Header="Toggle _Diagram Pane" InputGestureText="Ctrl+2" IsCheckable="True" Click="OnToggleDiagramClick" />
                 <MenuItem x:Name="MenuToggleParams" Header="Toggle _Params Pane" InputGestureText="Ctrl+3" IsCheckable="True" Click="OnToggleParamsClick" />
@@ -274,7 +293,7 @@
                                 Padding="0"
                                 Margin="0,0,0,6"
                                 Click="OnActivitySearchClick"
-                                ToolTip="Quick Open File (Ctrl+P)">
+                                ToolTip="Search in Workspace (Ctrl+Shift+F)">
                             <TextBlock Text="⌕" FontSize="16" />
                         </Button>
                         <Grid Width="34" Height="34">
@@ -356,6 +375,7 @@
                 </Grid.ColumnDefinitions>
 
                 <controls:FolderSidebarControl x:Name="SidebarControl" Grid.Column="0" />
+                <controls:WorkspaceSearchSidebarControl x:Name="WorkspaceSearchSidebar" Grid.Column="0" Visibility="Collapsed" />
                 <controls:DatabaseNavigatorSidebarControl x:Name="DatabaseNavigator" Grid.Column="0" Visibility="Collapsed" />
 
                 <GridSplitter x:Name="Splitter1"

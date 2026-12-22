@@ -35,6 +35,9 @@ public partial class App : Application
         };
         DispatcherUnhandledException += OnDispatcherUnhandledException;
 
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => Topograph.Core.PlantUmlRenderService.TerminateAllActiveSynchronously();
+        Topograph.Core.PlantUmlRenderService.CleanupOrphanedPicoWebProcesses();
+
         base.OnStartup(e);
 
         if (_isSelfTest)
@@ -57,6 +60,12 @@ public partial class App : Application
         var window = new MainWindow(initialPath);
         MainWindow = window;
         window.Show();
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        Topograph.Core.PlantUmlRenderService.TerminateAllActiveSynchronously();
+        base.OnExit(e);
     }
 
     private async Task RunSelfTestAndExitAsync(string? reportPath)

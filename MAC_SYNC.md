@@ -4,7 +4,7 @@
   - Never modify, commit, or push to `maddal17/topograph` from Windows.
   - All Windows work lives exclusively in `maddal17/topograph-win`.
 - **Current synced Windows baseline:** `035b639` (plus Windows parity for `c411c4d`).
-- **Last upstream check:** 2026-12-23 (`HEAD` at `41c65da`).
+- **Last upstream check:** 2026-12-23 (`HEAD` at `45676bc`).
 
 ## Phase 0 — Hardening & Rigorous Testing Harness (DONE)
 
@@ -19,14 +19,17 @@
   - `resources/swagger/swagger.html`: strip version/OAS badges from YAML title & read `activeUI.specSelectors.specJson().toJS()` for YAML endpoint count
 - [x] Verified: **19/19 xUnit**, Release build **0 errors**, CLI smoke checks **exit 0**, `--self-test-ui` **13/13 passed** in 27.4s (0 unhandled exceptions, 0 leftover `java.exe`)
 
-## Pending Mac Commits (`035b639..41c65da`)
+## Pending Mac Commits (`035b639..45676bc`)
 
 - [x] `1486a49` (2026-12-20) — Add SQL DDL / DBML Visual Schema Designer and Whiteboard Format Inspector updates *(Iteration 1: 20/20 xUnit, 14/14 `--self-test-ui`, CLI validated)*
 - [x] `d775b45` (2026-12-23) — Add PG Docker Workbench, EF Core migrations extractor, JSON/HTTP viewer, and streamlined Start screen *(Iteration 2: 22/22 xUnit, 15/15 `--self-test-ui`, CLI `validate` JSON/HTTP & `extract-ddl` validated, graceful Docker-absent handling)*
-- [ ] `0c99006` (2026-12-23) — Phase 1: Editor find/replace, workspace search, embedded PlantUML in Markdown, unified menus, and PicoWeb lifecycle
+- [x] `0c99006` (2026-12-23) — Phase 1: Editor find/replace, workspace search, embedded PlantUML in Markdown, unified menus, and PicoWeb lifecycle *(Iteration 3: 25/25 xUnit, 16/16 `--self-test-ui`, CLI `validate` embed.md, live PicoWeb sync shutdown verified)*
 - [ ] `fc66587` (2026-12-23) — Phase 2: Multi-window sessions, recent workspaces, in-app Manual, and keyboard shortcuts cheat sheet
 - [ ] `75188a5` (2026-12-23) — Phase 3: Extended structured compare (SQL/DBML, OpenAPI, JSON/YAML) and live PG schema diff
 - [ ] `8ab7a13` (2026-12-23) — Add Markdown editor formatting toolbar, Edit submenu, and formatter engine
 - [ ] `c4307e0` (2026-12-23) — Phase 4: Command Palette, Workspace Design-Code Linting, CLI directory validation, and Manual sync
 - [ ] `954420a` (2026-12-23) — Iteration 1: Fix Compare Snapshot sheet, shortcut conflicts, native Cmd+W tab close, CRLF formatter bug, and edge cases
 - [ ] `41c65da` (2026-12-23) — Iteration 2: Smart editor ergonomics, Markdown Outline inspector, and Markdown PDF/HTML export
+- [ ] `4a69ed7` (2026-12-23) — Iteration 3: Code hygiene — zero warnings, static regex hoisting, dead code removal, modularization
+- [ ] `1f86783` (2026-12-23) — Iteration 4: Defer editor triggers cleanly, expand GUI self-test, final manual and shortcuts sync
+- [ ] `45676bc` (2026-12-23) — Remove Windows codebase (moved to topograph-win) and update repo for macOS-exclusive Topograph *(informational — Windows now standalone)*
