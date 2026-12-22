@@ -158,6 +158,7 @@ public partial class FolderSidebarControl : UserControl
             {
                 DiagramDocumentMode.Bpmn => "⬡",
                 DiagramDocumentMode.Whiteboard => "◻",
+                DiagramDocumentMode.SqlDdl => "⊞",
                 DiagramDocumentMode.Markdown => "M↓",
                 DiagramDocumentMode.Swagger => "{}",
                 _ => "◈"
@@ -174,6 +175,7 @@ public partial class FolderSidebarControl : UserControl
             {
                 DiagramDocumentMode.Bpmn => "AccentAmberBrush",
                 DiagramDocumentMode.Whiteboard => "AccentAmberBrush",
+                DiagramDocumentMode.SqlDdl => "AccentNominalBrush",
                 DiagramDocumentMode.Swagger => "AccentNominalBrush",
                 _ => "AccentBrush"
             });
@@ -411,6 +413,7 @@ public partial class FolderSidebarControl : UserControl
             WorkspaceFileKind.PlantUML => "◈",
             WorkspaceFileKind.Bpmn => "⬡",
             WorkspaceFileKind.Whiteboard => "◻",
+            WorkspaceFileKind.SqlDdl => "⊞",
             WorkspaceFileKind.Markdown => "M↓",
             WorkspaceFileKind.Swagger => "{}",
             WorkspaceFileKind.TextDocument => "▤",
@@ -430,6 +433,7 @@ public partial class FolderSidebarControl : UserControl
             WorkspaceFileKind.PlantUML => "AccentBrush",
             WorkspaceFileKind.Bpmn => "AccentAmberBrush",
             WorkspaceFileKind.Whiteboard => "AccentAmberBrush",
+            WorkspaceFileKind.SqlDdl => "AccentNominalBrush",
             WorkspaceFileKind.Markdown => "AccentBrush",
             WorkspaceFileKind.Swagger => "AccentNominalBrush",
             _ => "SecondaryTextBrush"

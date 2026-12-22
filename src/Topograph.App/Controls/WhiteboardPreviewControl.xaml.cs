@@ -8,6 +8,122 @@ using Topograph.Core;
 
 namespace Topograph.App.Controls;
 
+public sealed class WhiteboardInspectorState
+{
+    public sealed class CanvasOptions
+    {
+        public bool GridEnabled { get; set; } = true;
+        public double GridSize { get; set; } = 20;
+        public bool SnapToGrid { get; set; } = true;
+        public bool GuidesEnabled { get; set; } = true;
+        public bool PageView { get; set; }
+    }
+
+    public int SelectionCount { get; set; }
+    public string SelectedId { get; set; } = string.Empty;
+    public bool HasVertex { get; set; }
+    public bool HasEdge { get; set; }
+    public string Label { get; set; } = string.Empty;
+    public string FillColor { get; set; } = "#ffffff";
+    public bool HasFill { get; set; } = true;
+    public string GradientColor { get; set; } = string.Empty;
+    public bool HasGradient { get; set; }
+    public string StrokeColor { get; set; } = "#475569";
+    public bool HasStroke { get; set; } = true;
+    public double StrokeWidth { get; set; } = 1.5;
+    public string DashStyle { get; set; } = "solid";
+    public double Opacity { get; set; } = 100;
+    public bool Rounded { get; set; } = true;
+    public double ArcSize { get; set; } = 14;
+    public bool Shadow { get; set; }
+    public string FontFamily { get; set; } = "System";
+    public double FontSize { get; set; } = 13;
+    public string FontColor { get; set; } = "#0f172a";
+    public bool Bold { get; set; }
+    public bool Italic { get; set; }
+    public bool Underline { get; set; }
+    public string Align { get; set; } = "center";
+    public string VerticalAlign { get; set; } = "middle";
+    public string VerticalLabelPosition { get; set; } = "middle";
+    public string EdgeRoute { get; set; } = "orthogonal";
+    public bool EdgeRounded { get; set; } = true;
+    public string StartArrow { get; set; } = "none";
+    public string EndArrow { get; set; } = "classic";
+    public int X { get; set; }
+    public int Y { get; set; }
+    public int Width { get; set; } = 140;
+    public int Height { get; set; } = 64;
+    public int Rotation { get; set; }
+    public CanvasOptions Canvas { get; set; } = new();
+
+    public static WhiteboardInspectorState Parse(JsonElement el)
+    {
+        var s = new WhiteboardInspectorState();
+        if (el.ValueKind != JsonValueKind.Object) return s;
+
+        s.SelectionCount = GetInt(el, "selectionCount", 0);
+        s.SelectedId = GetStr(el, "selectedId", "");
+        s.HasVertex = GetBool(el, "hasVertex", false);
+        s.HasEdge = GetBool(el, "hasEdge", false);
+        s.Label = GetStr(el, "label", "");
+        s.FillColor = GetStr(el, "fillColor", "#ffffff");
+        s.HasFill = GetBool(el, "hasFill", true);
+        s.GradientColor = GetStr(el, "gradientColor", "");
+        s.HasGradient = GetBool(el, "hasGradient", false);
+        s.StrokeColor = GetStr(el, "strokeColor", "#475569");
+        s.HasStroke = GetBool(el, "hasStroke", true);
+        s.StrokeWidth = GetDouble(el, "strokeWidth", 1.5);
+        s.DashStyle = GetStr(el, "dashStyle", "solid");
+        s.Opacity = GetDouble(el, "opacity", 100);
+        s.Rounded = GetBool(el, "rounded", true);
+        s.ArcSize = GetDouble(el, "arcSize", 14);
+        s.Shadow = GetBool(el, "shadow", false);
+        s.FontFamily = GetStr(el, "fontFamily", "System");
+        s.FontSize = GetDouble(el, "fontSize", 13);
+        s.FontColor = GetStr(el, "fontColor", "#0f172a");
+        s.Bold = GetBool(el, "bold", false);
+        s.Italic = GetBool(el, "italic", false);
+        s.Underline = GetBool(el, "underline", false);
+        s.Align = GetStr(el, "align", "center");
+        s.VerticalAlign = GetStr(el, "verticalAlign", "middle");
+        s.VerticalLabelPosition = GetStr(el, "verticalLabelPosition", "middle");
+        s.EdgeRoute = GetStr(el, "edgeRoute", "orthogonal");
+        s.EdgeRounded = GetBool(el, "edgeRounded", true);
+        s.StartArrow = GetStr(el, "startArrow", "none");
+        s.EndArrow = GetStr(el, "endArrow", "classic");
+        s.X = GetInt(el, "x", 0);
+        s.Y = GetInt(el, "y", 0);
+        s.Width = GetInt(el, "width", 140);
+        s.Height = GetInt(el, "height", 64);
+        s.Rotation = GetInt(el, "rotation", 0);
+
+        if (el.TryGetProperty("canvas", out var c) && c.ValueKind == JsonValueKind.Object)
+        {
+            s.Canvas = new CanvasOptions
+            {
+                GridEnabled = GetBool(c, "gridEnabled", true),
+                GridSize = GetDouble(c, "gridSize", 20),
+                SnapToGrid = GetBool(c, "snapToGrid", true),
+                GuidesEnabled = GetBool(c, "guidesEnabled", true),
+                PageView = GetBool(c, "pageView", false)
+            };
+        }
+        return s;
+    }
+
+    private static string GetStr(JsonElement el, string name, string fallback) =>
+        el.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.String ? (p.GetString() ?? fallback) : fallback;
+
+    private static int GetInt(JsonElement el, string name, int fallback) =>
+        el.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Number ? (int)Math.Round(p.GetDouble()) : fallback;
+
+    private static double GetDouble(JsonElement el, string name, double fallback) =>
+        el.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Number ? p.GetDouble() : fallback;
+
+    private static bool GetBool(JsonElement el, string name, bool fallback) =>
+        el.TryGetProperty(name, out var p) && (p.ValueKind is JsonValueKind.True or JsonValueKind.False) ? p.GetBoolean() : fallback;
+}
+
 public partial class WhiteboardPreviewControl : UserControl, IWhiteboardCanvasBridge
 {
     private const string VirtualHost = "topograph-whiteboard.local";
@@ -33,6 +149,7 @@ public partial class WhiteboardPreviewControl : UserControl, IWhiteboardCanvasBr
     public event Action<string, int, int, int>? XmlChangedFromCanvas;
     public event Action<int, int, int, int, int>? Rendered;
     public event Action<DiagramSyntaxError>? ImportError;
+    public event Action<WhiteboardInspectorState>? SelectionChanged;
     public event Action<int>? ZoomChangedFromViewport;
 
     public WhiteboardPreviewControl()
@@ -155,6 +272,28 @@ public partial class WhiteboardPreviewControl : UserControl, IWhiteboardCanvasBr
         }
     }
 
+    public void ApplyStylePatch(Dictionary<string, object?> patch)
+    {
+        if (!_isLoaded || WebView.CoreWebView2 is null) return;
+        _ = WebView.ExecuteScriptAsync($"window.applyWhiteboardStylePatch({JsonSerializer.Serialize(patch)});");
+    }
+
+    public void ApplyGeometryPatch(Dictionary<string, object?> patch)
+    {
+        if (!_isLoaded || WebView.CoreWebView2 is null) return;
+        _ = WebView.ExecuteScriptAsync($"window.applyWhiteboardGeometryPatch({JsonSerializer.Serialize(patch)});");
+    }
+
+    public void RunAction(string action, object? value = null)
+    {
+        if (!_isLoaded || WebView.CoreWebView2 is null) return;
+        var actLit = JsonSerializer.Serialize(action);
+        var script = value is not null
+            ? $"window.runWhiteboardAction({actLit}, {JsonSerializer.Serialize(value)});"
+            : $"window.runWhiteboardAction({actLit});";
+        _ = WebView.ExecuteScriptAsync(script);
+    }
+
     public async Task<(string Svg, int Width, int Height)> ExportSvgAsync()
     {
         if (!_isLoaded || WebView.CoreWebView2 is null)
@@ -255,6 +394,10 @@ public partial class WhiteboardPreviewControl : UserControl, IWhiteboardCanvasBr
                     int line = payload.TryGetProperty("line", out var lp) ? Math.Max(1, lp.GetInt32()) : 1;
                     var msg = payload.TryGetProperty("message", out var msgP) ? (msgP.GetString() ?? "Whiteboard XML import error.") : "Whiteboard XML import error.";
                     ImportError?.Invoke(new DiagramSyntaxError(line, msg));
+                    break;
+
+                case "whiteboardSelectionChanged":
+                    SelectionChanged?.Invoke(WhiteboardInspectorState.Parse(payload));
                     break;
 
                 case "zoomChanged":

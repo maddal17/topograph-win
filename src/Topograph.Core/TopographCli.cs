@@ -503,6 +503,34 @@ public static class TopographCli
                 return 0;
             }
 
+            if (mode == DiagramDocumentMode.SqlDdl)
+            {
+                if (SqlDdlValidator.Validate(source) is { } sqlErr)
+                    throw PlantUmlServiceException.FromSyntaxError(sqlErr);
+
+                var summary = SqlDdlValidator.QuickSummary(source, docPath);
+                if (opts.JsonOutput)
+                {
+                    PrintJson(new Dictionary<string, object>
+                    {
+                        ["ok"] = true,
+                        ["valid"] = true,
+                        ["mode"] = "sqlddl",
+                        ["syntax"] = summary.Syntax.RawValue(),
+                        ["tableCount"] = summary.TableCount,
+                        ["relationCount"] = summary.RelationCount,
+                        ["diagramWidth"] = 0,
+                        ["diagramHeight"] = 0,
+                        ["renderDurationMs"] = 0
+                    });
+                }
+                else
+                {
+                    Console.WriteLine($"Valid {summary.Syntax.DisplayName()} schema ({summary.TableCount} tables, {summary.RelationCount} relations)");
+                }
+                return 0;
+            }
+
             if (mode == DiagramDocumentMode.Swagger)
             {
                 if (SwaggerValidator.Validate(source) is { } swaggerErr)

@@ -1,0 +1,40 @@
+<UserControl x:Class="Topograph.App.Controls.SqlDdlInspectorControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource InspectorBgBrush}">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="1" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <DockPanel Grid.Row="0" Margin="12,9">
+            <Border DockPanel.Dock="Right"
+                    Background="{DynamicResource AccentTintBrush}"
+                    BorderBrush="{DynamicResource AccentBrush}"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    Padding="6,2">
+                <TextBlock x:Name="SyntaxBadgeText"
+                           Text="SQL DDL"
+                           FontFamily="Cascadia Mono, Consolas"
+                           FontSize="9.5"
+                           FontWeight="Bold"
+                           Foreground="{DynamicResource AccentBrush}" />
+            </Border>
+            <TextBlock Text="SCHEMA // DESIGNER"
+                       VerticalAlignment="Center"
+                       FontFamily="Cascadia Mono, Consolas"
+                       FontWeight="Bold"
+                       FontSize="11.5"
+                       Foreground="{DynamicResource PrimaryTextBrush}" />
+        </DockPanel>
+
+        <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="InspectorHost" Margin="10" />
+        </ScrollViewer>
+    </Grid>
+</UserControl>

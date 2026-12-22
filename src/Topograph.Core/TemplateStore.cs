@@ -17,6 +17,8 @@ public enum DiagramKind
     Wbs,
     Bpmn,
     Whiteboard,
+    SqlDdl,
+    Dbml,
     Markdown,
     Custom
 }
@@ -37,6 +39,8 @@ public static class DiagramKindExtensions
         DiagramKind.Wbs => "WBS",
         DiagramKind.Bpmn => "BPMN 2.0",
         DiagramKind.Whiteboard => "Whiteboard",
+        DiagramKind.SqlDdl => "SQL DDL",
+        DiagramKind.Dbml => "DBML",
         DiagramKind.Markdown => "Markdown",
         _ => "Custom"
     };
@@ -45,6 +49,7 @@ public static class DiagramKindExtensions
     {
         DiagramKind.Bpmn => DiagramDocumentMode.Bpmn,
         DiagramKind.Whiteboard => DiagramDocumentMode.Whiteboard,
+        DiagramKind.SqlDdl or DiagramKind.Dbml => DiagramDocumentMode.SqlDdl,
         DiagramKind.Markdown => DiagramDocumentMode.Markdown,
         _ => DiagramDocumentMode.PlantUML
     };
@@ -53,6 +58,8 @@ public static class DiagramKindExtensions
     {
         DiagramKind.Bpmn => "bpmn",
         DiagramKind.Whiteboard => "drawio",
+        DiagramKind.SqlDdl => "sql",
+        DiagramKind.Dbml => "dbml",
         DiagramKind.Markdown => "md",
         _ => "puml"
     };
@@ -71,6 +78,8 @@ public static class DiagramKindExtensions
         DiagramKind.Wbs => "wbs",
         DiagramKind.Bpmn => "bpmn-process",
         DiagramKind.Whiteboard => "whiteboard",
+        DiagramKind.SqlDdl => "schema",
+        DiagramKind.Dbml => "schema",
         DiagramKind.Markdown => "document",
         _ => "diagram"
     };
@@ -740,7 +749,9 @@ Gateway -> Worker : Enqueue Job
 
         new DiagramTemplate("whiteboard-blank", "Whiteboard Canvas", DiagramKind.Whiteboard, WhiteboardSupport.BlankWhiteboardXml, isBuiltIn: true),
 
-        new DiagramTemplate("whiteboard-architecture", "System Architecture Whiteboard", DiagramKind.Whiteboard, WhiteboardSupport.StarterArchitectureXml, isBuiltIn: true)
+        new DiagramTemplate("whiteboard-architecture", "System Architecture Whiteboard", DiagramKind.Whiteboard, WhiteboardSupport.StarterArchitectureXml, isBuiltIn: true),
+        new DiagramTemplate("sql-ddl-ecommerce", "SQL DDL Schema", DiagramKind.SqlDdl, SqlDdlSupport.StarterEcommerceSqlDdl, isBuiltIn: true),
+        new DiagramTemplate("dbml-schema", "DBML Schema", DiagramKind.Dbml, SqlDdlSupport.StarterEcommerceDbml, isBuiltIn: true)
     ];
 
     public List<DiagramTemplate> LoadTemplates()

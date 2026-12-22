@@ -52,6 +52,7 @@ public partial class QuickOpenWindow : Window
             WorkspaceFileKind.PlantUML => "PUML",
             WorkspaceFileKind.Bpmn => "BPMN",
             WorkspaceFileKind.Whiteboard => "DRAW",
+            WorkspaceFileKind.SqlDdl => "SQL",
             WorkspaceFileKind.Markdown => "MD",
             WorkspaceFileKind.Swagger => "API",
             _ => System.IO.Path.GetExtension(cand.Node.Name).TrimStart('.').ToUpperInvariant() is { Length: > 0 } e ? e : "FILE"
@@ -75,6 +76,7 @@ public partial class QuickOpenWindow : Window
         {
             WorkspaceFileKind.Bpmn => "AccentAmberBrush",
             WorkspaceFileKind.Whiteboard => "AccentAmberBrush",
+            WorkspaceFileKind.SqlDdl => "AccentNominalBrush",
             WorkspaceFileKind.Swagger => "AccentNominalBrush",
             _ => "AccentBrush"
         });

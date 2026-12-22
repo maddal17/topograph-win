@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Topograph SQL Schema Designer</title>
+<link rel="stylesheet" href="sqlddl.css">
+</head>
+<body class="backdrop-grid">
+  <div id="erd-root">
+    <!-- Left Collapsible Schema Outline Sidebar -->
+    <aside id="erd-sidebar" aria-label="Schema Explorer">
+      <div class="erd-sidebar-header">
+        <span class="erd-sidebar-title">Schema</span>
+        <div class="erd-sidebar-header-actions">
+          <button id="erd-sidebar-add-table" class="erd-icon-mini" title="New Table (T)">+T</button>
+          <button id="erd-sidebar-add-enum" class="erd-icon-mini" title="New Enum">+E</button>
+          <button id="erd-sidebar-collapse" class="erd-icon-mini" title="Hide Schema Outline ([)">«</button>
+        </div>
+      </div>
+      <div class="erd-search-wrap">
+        <input id="erd-search" type="search" placeholder="Filter tables, columns…" autocomplete="off" />
+      </div>
+      <div id="erd-outline" class="erd-outline-scroll"></div>
+      <div class="erd-sidebar-footer">
+        <span id="erd-stats-badge">0 tables • 0 rels</span>
+      </div>
+    </aside>
+
+    <!-- Main Interactive ER Stage -->
+    <main id="erd-stage">
+      <!-- Floating Top Toolbar -->
+      <div id="erd-toolbar" role="toolbar" aria-label="Schema Designer Tools">
+        <button id="erd-sidebar-expand" class="erd-tool-btn erd-hidden" title="Show Schema Outline ([)">
+          <span>☰</span>
+        </button>
+
+        <div class="erd-tool-group">
+          <button id="erd-btn-add-table" class="erd-tool-btn erd-btn-primary" title="Add New Table (N)">
+            <svg viewBox="0 0 18 18"><rect x="2" y="3" width="14" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M2 7h14M9 9.5v3.5M7.25 11.25h3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <span>Table</span>
+          </button>
+          <button id="erd-btn-composer" class="erd-tool-btn erd-btn-accent" title="Quick-Entry Composer — Write Compact Shorthand → Clean DDL (K)">
+            <svg viewBox="0 0 18 18"><path d="M10.2 2L4.2 10h4.3l-.9 6 6.2-8.2H9.5l.7-5.8z" fill="currentColor"/></svg>
+            <span>Quick Compose</span>
+          </button>
+          <button id="erd-btn-link-mode" class="erd-tool-btn" title="Connect Foreign Key Mode — Click or Drag between Tables (C)">
+            <svg viewBox="0 0 18 18"><circle cx="4" cy="9" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="14" cy="9" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.2 9h5.6M10.3 6.8L12.6 9l-2.3 2.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Link FK</span>
+          </button>
+        </div>
+
+        <div class="erd-sep"></div>
+
+        <div class="erd-tool-group">
+          <button id="erd-btn-autolayout" class="erd-tool-btn" title="Auto-Layout Tables (L)">
+            <svg viewBox="0 0 18 18"><rect x="2" y="3" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11.5" y="2.5" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="11.5" y="11" width="4.5" height="4.5" rx="1" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6.5 5.2H9V13.2h2.5M9 4.8h2.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+            <span>Layout</span>
+          </button>
+          <button id="erd-btn-format" class="erd-tool-btn" title="Auto-Format DDL & Auto-Name Constraints / Indexes">
+            <svg viewBox="0 0 18 18"><path d="M3 5h12M3 9h8M3 13h10M13.5 8.5l2 2-2 2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Format</span>
+          </button>
+        </div>
+
+        <div class="erd-sep"></div>
+
+        <!-- Syntax & Dialect Controls -->
+        <div class="erd-tool-group erd-segmented" title="Convert document between SQL DDL and DBML">
+          <button id="erd-syntax-sql" class="erd-seg-btn active" data-syntax="sql">SQL</button>
+          <button id="erd-syntax-dbml" class="erd-seg-btn" data-syntax="dbml">DBML</button>
+        </div>
+
+        <select id="erd-dialect-select" class="erd-mini-select" title="Target SQL Dialect (converts types & DDL syntax)">
+          <option value="postgresql">PostgreSQL</option>
+          <option value="mysql">MySQL</option>
+          <option value="sqlserver">SQL Server</option>
+          <option value="oracle">Oracle</option>
+          <option value="sqlite">SQLite</option>
+        </select>
+
+        <div class="erd-sep"></div>
+
+        <div class="erd-tool-group">
+          <button id="erd-btn-undo" class="erd-tool-btn erd-icon-only" title="Undo (Cmd/Ctrl+Z)">↺</button>
+          <button id="erd-btn-redo" class="erd-tool-btn erd-icon-only" title="Redo (Cmd/Ctrl+Shift+Z)">↻</button>
+          <button id="erd-btn-puml" class="erd-tool-btn" title="Export Schema as PlantUML ER Diagram (Design Code)">
+            <span>→ PUML</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Main SVG Canvas -->
+      <svg id="erd-svg" xmlns="http://www.w3.org/2000/svg">
+        <defs id="erd-defs">
+          <filter id="erd-card-shadow" x="-12%" y="-12%" width="128%" height="132%">
+            <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.14" />
+          </filter>
+          <filter id="erd-card-shadow-dark" x="-12%" y="-12%" width="128%" height="132%">
+            <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#000000" flood-opacity="0.45" />
+          </filter>
+        </defs>
+        <g id="erd-viewport">
+          <g id="erd-layer-groups"></g>
+          <g id="erd-layer-relations"></g>
+          <g id="erd-layer-tables"></g>
+          <g id="erd-layer-overlay"></g>
+        </g>
+      </svg>
+
+      <!-- Floating Hover Tooltip -->
+      <div id="erd-tooltip" class="erd-hidden"></div>
+
+      <!-- Bottom Subtle Hint -->
+      <div id="erd-hint">Drag headers to arrange • Drag blue column ports to create Foreign Keys • Double-click column to edit • Scroll/pinch to zoom • Space+drag to pan</div>
+
+      <!-- Modal 1: Quick-Entry Shorthand Composer -->
+      <div id="erd-composer-backdrop" class="erd-modal-backdrop erd-hidden">
+        <div id="erd-composer-modal" class="erd-modal erd-modal-wide" role="dialog" aria-label="Quick-Entry Schema Composer">
+          <div class="erd-modal-header">
+            <div>
+              <div class="erd-modal-title">⚡ Quick-Entry Schema Composer</div>
+              <div class="erd-modal-subtitle">Write compact shorthand — Topograph infers FK types, names constraints/indexes, and generates clean DDL</div>
+            </div>
+            <button id="erd-composer-close" class="erd-icon-mini">✕</button>
+          </div>
+          <div class="erd-composer-chips">
+            <span class="erd-chip-label">Insert:</span>
+            <button class="erd-chip" data-snippet="  id uuid pk = gen_random_uuid()&#10;">uuid pk</button>
+            <button class="erd-chip" data-snippet="  id bigint pk ai&#10;">bigint pk ai</button>
+            <button class="erd-chip" data-snippet="  email varchar(255) uq nn&#10;">unique col</button>
+            <button class="erd-chip" data-snippet="  parent_id -> users.id nn idx&#10;">FK -> table.id</button>
+            <button class="erd-chip" data-snippet="  amount numeric(19,4) = 0 nn&#10;">decimal</button>
+            <button class="erd-chip" data-snippet="  status varchar(32) = 'ACTIVE' nn idx&#10;">status + idx</button>
+            <button class="erd-chip" data-snippet="  created_at timestamptz = now() nn&#10;  updated_at timestamptz = now() nn&#10;">timestamps</button>
+            <button class="erd-chip" data-snippet="  deleted_at timestamptz&#10;">soft delete</button>
+            <button class="erd-chip" data-snippet="  tags <-> tags.id&#10;">M:N join table</button>
+          </div>
+          <div class="erd-composer-body">
+            <div class="erd-composer-pane">
+              <div class="erd-pane-label">
+                <span>Compact Shorthand</span>
+                <span class="erd-pane-hint">Syntax: <code>table [#color]</code> then <code>col [type] [pk|nn|uq|ai|idx] [-> target.col] [= default] ["note"]</code></span>
+              </div>
+              <textarea id="erd-composer-input" spellcheck="false" placeholder="invoices #0891B2&#10;  id uuid pk&#10;  order_id -> orders.id nn idx&#10;  invoice_no varchar(40) uq nn&#10;  total_minor bigint = 0 nn &quot;Amount in minor units&quot;&#10;  issued_at timestamptz = now() nn"></textarea>
+            </div>
+            <div class="erd-composer-pane">
+              <div class="erd-pane-label">
+                <span id="erd-composer-preview-title">Live Generated Preview</span>
+                <span id="erd-composer-summary" class="erd-pane-hint"></span>
+              </div>
+              <pre id="erd-composer-preview"></pre>
+            </div>
+          </div>
+          <div class="erd-modal-footer">
+            <label class="erd-checkbox-inline">
+              <input id="erd-composer-replace" type="checkbox" />
+              <span>Replace existing table definitions with same name</span>
+            </label>
+            <div class="erd-modal-actions">
+              <button id="erd-composer-cancel" class="erd-btn">Cancel</button>
+              <button id="erd-composer-apply" class="erd-btn erd-btn-confirm">Apply to Schema</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal 2: Visual Foreign Key Builder (drag-to-connect or Inspector) -->
+      <div id="erd-fk-backdrop" class="erd-modal-backdrop erd-hidden">
+        <div id="erd-fk-modal" class="erd-modal" role="dialog" aria-label="Create Foreign Key Relationship">
+          <div class="erd-modal-header">
+            <div>
+              <div class="erd-modal-title">Create Relationship</div>
+              <div class="erd-modal-subtitle">Auto-creates missing FK columns, matching types, named constraints &amp; indexes</div>
+            </div>
+            <button id="erd-fk-close" class="erd-icon-mini">✕</button>
+          </div>
+          <div class="erd-form-grid">
+            <div class="erd-field">
+              <label>Cardinality</label>
+              <select id="erd-fk-cardinality">
+                <option value="N:1">Many-to-One (N : 1) — Source holds FK to Target</option>
+                <option value="1:N">One-to-Many (1 : N) — Target holds FK to Source</option>
+                <option value="1:1">One-to-One (1 : 1) — Unique FK</option>
+                <option value="N:M">Many-to-Many (N : M) — Auto-Generate Join Table</option>
+              </select>
+            </div>
+
+            <div class="erd-field-row">
+              <div class="erd-field">
+                <label>From Table</label>
+                <select id="erd-fk-from-table"></select>
+              </div>
+              <div class="erd-field">
+                <label>From Column</label>
+                <input id="erd-fk-from-col" type="text" placeholder="auto (e.g. user_id)" list="erd-fk-from-cols-list" />
+                <datalist id="erd-fk-from-cols-list"></datalist>
+              </div>
+            </div>
+
+            <div class="erd-field-row">
+              <div class="erd-field">
+                <label>To Table (Referenced)</label>
+                <select id="erd-fk-to-table"></select>
+              </div>
+              <div class="erd-field">
+                <label>To Column (PK / Unique)</label>
+                <select id="erd-fk-to-col"></select>
+              </div>
+            </div>
+
+            <div id="erd-fk-join-wrap" class="erd-field erd-hidden">
+              <label>Join Table Name (for N:M)</label>
+              <input id="erd-fk-join-name" type="text" placeholder="table_a_table_b" />
+            </div>
+
+            <div class="erd-field-row">
+              <div class="erd-field">
+                <label>ON DELETE</label>
+                <select id="erd-fk-on-delete">
+                  <option value="NO ACTION">NO ACTION</option>
+                  <option value="CASCADE">CASCADE</option>
+                  <option value="RESTRICT">RESTRICT</option>
+                  <option value="SET NULL">SET NULL</option>
+                </select>
+              </div>
+              <div class="erd-field">
+                <label>ON UPDATE</label>
+                <select id="erd-fk-on-update">
+                  <option value="NO ACTION">NO ACTION</option>
+                  <option value="CASCADE">CASCADE</option>
+                  <option value="RESTRICT">RESTRICT</option>
+                  <option value="SET NULL">SET NULL</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="erd-field">
+              <label>Constraint Name</label>
+              <input id="erd-fk-name" type="text" placeholder="auto-named fk_from_to" />
+            </div>
+
+            <div class="erd-field-checks">
+              <label class="erd-checkbox-inline">
+                <input id="erd-fk-not-null" type="checkbox" checked />
+                <span>NOT NULL on FK column</span>
+              </label>
+              <label class="erd-checkbox-inline">
+                <input id="erd-fk-create-idx" type="checkbox" checked />
+                <span>Auto-create B-Tree Index</span>
+              </label>
+            </div>
+          </div>
+          <div class="erd-modal-footer">
+            <div></div>
+            <div class="erd-modal-actions">
+              <button id="erd-fk-cancel" class="erd-btn">Cancel</button>
+              <button id="erd-fk-confirm" class="erd-btn erd-btn-confirm">Create Relationship</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal 3: Inline Column Quick Editor -->
+      <div id="erd-col-backdrop" class="erd-modal-backdrop erd-hidden">
+        <div id="erd-col-modal" class="erd-modal erd-modal-compact" role="dialog" aria-label="Edit Column">
+          <div class="erd-modal-header">
+            <div class="erd-modal-title" id="erd-col-modal-title">Edit Column</div>
+            <button id="erd-col-close" class="erd-icon-mini">✕</button>
+          </div>
+          <div class="erd-form-grid">
+            <div class="erd-field-row">
+              <div class="erd-field">
+                <label>Column Name</label>
+                <input id="erd-col-name" type="text" placeholder="column_name" />
+              </div>
+              <div class="erd-field">
+                <label>Data Type</label>
+                <input id="erd-col-type" type="text" list="erd-type-presets" placeholder="varchar(255)" />
+                <datalist id="erd-type-presets"></datalist>
+              </div>
+            </div>
+            <div class="erd-field-checks">
+              <label class="erd-pill-check"><input id="erd-col-pk" type="checkbox" /><span>PK</span></label>
+              <label class="erd-pill-check"><input id="erd-col-nn" type="checkbox" /><span>NOT NULL</span></label>
+              <label class="erd-pill-check"><input id="erd-col-uq" type="checkbox" /><span>UNIQUE</span></label>
+              <label class="erd-pill-check"><input id="erd-col-ai" type="checkbox" /><span>AUTO INC</span></label>
+            </div>
+            <div class="erd-field-row">
+              <div class="erd-field">
+                <label>Default Value</label>
+                <input id="erd-col-default" type="text" placeholder="e.g. now(), 0, 'ACTIVE'" />
+              </div>
+              <div class="erd-field">
+                <label>Comment / Note</label>
+                <input id="erd-col-note" type="text" placeholder="Column description" />
+              </div>
+            </div>
+          </div>
+          <div class="erd-modal-footer">
+            <button id="erd-col-delete" class="erd-btn erd-btn-danger erd-hidden">Delete Column</button>
+            <div class="erd-modal-actions">
+              <button id="erd-col-cancel" class="erd-btn">Cancel</button>
+              <button id="erd-col-save" class="erd-btn erd-btn-confirm">Save Column</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </main>
+  </div>
+
+  <script src="sqlddl.js"></script>
+</body>
+</html>

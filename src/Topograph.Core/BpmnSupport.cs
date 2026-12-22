@@ -29,6 +29,7 @@ public static class BpmnSupport
             {
                 if (BpmnExtensions.Contains(ext)) return DiagramDocumentMode.Bpmn;
                 if (WhiteboardSupport.Extensions.Contains(ext)) return DiagramDocumentMode.Whiteboard;
+                if (SqlDdlSupport.Extensions.Contains(ext)) return DiagramDocumentMode.SqlDdl;
                 if (WorkspaceScanner.PlantUmlExtensions.Contains(ext)) return DiagramDocumentMode.PlantUML;
                 if (MarkdownExtensions.Contains(ext)) return DiagramDocumentMode.Markdown;
                 if (SwaggerExtensions.Contains(ext))
@@ -59,6 +60,11 @@ public static class BpmnSupport
             || (sample.Contains("<definitions", StringComparison.Ordinal) && sample.Contains("bpmndi", StringComparison.Ordinal)))
         {
             return DiagramDocumentMode.Bpmn;
+        }
+
+        if (SqlDdlSupport.IsSqlDdlContent(trimmed))
+        {
+            return DiagramDocumentMode.SqlDdl;
         }
 
         if (SwaggerValidator.IsSwaggerContent(trimmed))

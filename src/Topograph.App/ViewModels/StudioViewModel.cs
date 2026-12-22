@@ -61,6 +61,19 @@ public interface IBpmnCanvasBridge
 
 public interface IWhiteboardCanvasBridge
 {
+    void ApplyStylePatch(Dictionary<string, object?> patch);
+    void ApplyGeometryPatch(Dictionary<string, object?> patch);
+    void RunAction(string action, object? value = null);
+    Task<(string Svg, int Width, int Height)> ExportSvgAsync();
+    Task<byte[]> RasterizePngAsync(int targetWidth, int targetHeight, string? backgroundHex);
+}
+
+public interface ISqlDdlCanvasBridge
+{
+    void RunAction(string action, object? payload = null);
+    Task<string> ExportPlantUmlErAsync();
+    Task<string> ExportFormattedSqlAsync(string? dialect = null);
+    Task<string> ExportFormattedDbmlAsync();
     Task<(string Svg, int Width, int Height)> ExportSvgAsync();
     Task<byte[]> RasterizePngAsync(int targetWidth, int targetHeight, string? backgroundHex);
 }
@@ -87,6 +100,8 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         public bool? BpmnInspectorVisible { get; set; }
         public bool? WhiteboardTextVisible { get; set; }
         public bool? WhiteboardInspectorVisible { get; set; }
+        public bool? SqlDdlTextVisible { get; set; }
+        public bool? SqlDdlInspectorVisible { get; set; }
         public bool? MarkdownTextVisible { get; set; }
         public bool? MarkdownInspectorVisible { get; set; }
         public bool? SwaggerTextVisible { get; set; }
@@ -115,10 +130,13 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     private bool _isSyncingFromInspector;
     private bool _isSyncingFromBpmnCanvas;
     private bool _isSyncingFromWhiteboardCanvas;
+    private bool _isSyncingFromSqlDdlCanvas;
     private bool _bpmnSessionTextVisible;
     private bool _bpmnSessionInspectorVisible;
     private bool _whiteboardSessionTextVisible;
-    private bool _whiteboardSessionInspectorVisible;
+    private bool _whiteboardSessionInspectorVisible = true;
+    private bool _sqlDdlSessionTextVisible = true;
+    private bool _sqlDdlSessionInspectorVisible = true;
     private bool _markdownSessionTextVisible;
     private bool _markdownSessionInspectorVisible;
     private bool _swaggerSessionTextVisible;
@@ -132,12 +150,14 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     private CancellationTokenSource? _renderCts;
     private CancellationTokenSource? _bpmnImportCts;
     private CancellationTokenSource? _whiteboardImportCts;
+    private CancellationTokenSource? _sqlDdlImportCts;
     private CancellationTokenSource? _webPreviewCts;
     private CancellationTokenSource? _statusClearCts;
     private CancellationTokenSource? _watchRefreshCts;
     private FileSystemWatcher? _folderWatcher;
     private IBpmnCanvasBridge? _bpmnBridge;
     private IWhiteboardCanvasBridge? _whiteboardBridge;
+    private ISqlDdlCanvasBridge? _sqlDdlBridge;
 
     private bool _hasActiveDocument;
     private bool _isDiagramFullScreen;
@@ -166,6 +186,14 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     private ulong _whiteboardImportRevision;
     private int _whiteboardElementCount;
     private bool _whiteboardSnapToGrid = true;
+    private Controls.WhiteboardInspectorState _whiteboardInspectorState = new();
+    private string _sqlDdlCanvasSource = string.Empty;
+    private ulong _sqlDdlImportRevision;
+    private SqlSchemaSyntax _sqlDdlSyntax = SqlSchemaSyntax.Sql;
+    private SqlDialect _sqlDdlDialect = SqlDialect.PostgreSql;
+    private int _sqlDdlTableCount;
+    private int _sqlDdlRelationCount;
+    private Controls.SqlDdlInspectorState _sqlDdlInspectorState = new();
     private ulong _webPreviewRevision;
     private int _swaggerEndpointCount;
     private string? _swaggerSpecTitle;
@@ -303,6 +331,14 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     public string WhiteboardCanvasXml => _whiteboardCanvasXml;
     public ulong WhiteboardImportRevision => _whiteboardImportRevision;
     public int WhiteboardElementCount => _whiteboardElementCount;
+    public Controls.WhiteboardInspectorState WhiteboardInspectorState => _whiteboardInspectorState;
+    public string SqlDdlCanvasSource => _sqlDdlCanvasSource;
+    public ulong SqlDdlImportRevision => _sqlDdlImportRevision;
+    public SqlSchemaSyntax SqlDdlSyntax => _sqlDdlSyntax;
+    public SqlDialect SqlDdlDialect => _sqlDdlDialect;
+    public int SqlDdlTableCount => _sqlDdlTableCount;
+    public int SqlDdlRelationCount => _sqlDdlRelationCount;
+    public Controls.SqlDdlInspectorState SqlDdlInspectorState => _sqlDdlInspectorState;
     public bool WhiteboardSnapToGrid
     {
         get => _whiteboardSnapToGrid;
@@ -438,6 +474,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     {
         DiagramDocumentMode.Bpmn => "Untitled.bpmn",
         DiagramDocumentMode.Whiteboard => "Untitled.drawio",
+        DiagramDocumentMode.SqlDdl => _sqlDdlSyntax == SqlSchemaSyntax.Dbml ? "Untitled.dbml" : "Untitled.sql",
         DiagramDocumentMode.Markdown => "Untitled.md",
         DiagramDocumentMode.Swagger => "Untitled.swagger.json",
         _ => "Untitled.puml"
@@ -492,6 +529,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
 
     public void AttachBpmnBridge(IBpmnCanvasBridge? bridge) => _bpmnBridge = bridge;
     public void AttachWhiteboardBridge(IWhiteboardCanvasBridge? bridge) => _whiteboardBridge = bridge;
+    public void AttachSqlDdlBridge(ISqlDdlCanvasBridge? bridge) => _sqlDdlBridge = bridge;
 
     public void ReloadTemplates()
     {
@@ -502,7 +540,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
 
     public void UpdateCodeFromEditor(string newCode)
     {
-        if (_isSyncingFromInspector || _isSyncingFromBpmnCanvas || _isSyncingFromWhiteboardCanvas) return;
+        if (_isSyncingFromInspector || _isSyncingFromBpmnCanvas || _isSyncingFromWhiteboardCanvas || _isSyncingFromSqlDdlCanvas) return;
         if (string.Equals(newCode, _sourceCode, StringComparison.Ordinal)) return;
 
         _isSyncingFromEditor = true;
@@ -526,6 +564,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         else if (_documentMode == DiagramDocumentMode.Whiteboard)
         {
             ScheduleWhiteboardImportFromEditor(220);
+        }
+        else if (_documentMode == DiagramDocumentMode.SqlDdl)
+        {
+            ScheduleSqlDdlImportFromEditor(220);
         }
         else if (_documentMode is DiagramDocumentMode.Markdown or DiagramDocumentMode.Swagger)
         {
@@ -779,6 +821,155 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(SyntaxError));
     }
 
+    public void HandleWhiteboardSelectionChanged(Controls.WhiteboardInspectorState state)
+    {
+        if (_documentMode != DiagramDocumentMode.Whiteboard) return;
+        _whiteboardInspectorState = state;
+        _whiteboardSnapToGrid = state.Canvas.SnapToGrid;
+        OnPropertyChanged(nameof(WhiteboardInspectorState));
+        OnPropertyChanged(nameof(WhiteboardSnapToGrid));
+    }
+
+    public void ApplyWhiteboardStyle(Dictionary<string, object?> patch) => _whiteboardBridge?.ApplyStylePatch(patch);
+    public void ApplyWhiteboardGeometry(Dictionary<string, object?> patch) => _whiteboardBridge?.ApplyGeometryPatch(patch);
+    public void RunWhiteboardAction(string action, object? value = null) => _whiteboardBridge?.RunAction(action, value);
+
+    public void UpdateCodeFromSqlDdlCanvas(string code, int width, int height, int tableCount, int relationCount, SqlSchemaSyntax syntax, SqlDialect dialect)
+    {
+        if (_documentMode != DiagramDocumentMode.SqlDdl) return;
+        _sqlDdlCanvasSource = code;
+        _sqlDdlTableCount = Math.Max(0, tableCount);
+        _sqlDdlRelationCount = Math.Max(0, relationCount);
+        _sqlDdlSyntax = syntax;
+        _sqlDdlDialect = dialect;
+        if (width > 0 && height > 0)
+        {
+            _diagramPixelWidth = width;
+            _diagramPixelHeight = height;
+            OnPropertyChanged(nameof(DiagramPixelWidth));
+            OnPropertyChanged(nameof(DiagramPixelHeight));
+        }
+        OnPropertyChanged(nameof(SqlDdlTableCount));
+        OnPropertyChanged(nameof(SqlDdlRelationCount));
+        OnPropertyChanged(nameof(SqlDdlSyntax));
+        OnPropertyChanged(nameof(SqlDdlDialect));
+
+        if (string.Equals(code, _sourceCode, StringComparison.Ordinal)) return;
+
+        _isSyncingFromSqlDdlCanvas = true;
+        _sourceCode = code;
+        OnPropertyChanged(nameof(SourceCode));
+        OnPropertyChanged(nameof(LineCount));
+        _syntaxError = null;
+        OnPropertyChanged(nameof(SyntaxError));
+        _isRendering = false;
+        OnPropertyChanged(nameof(IsRendering));
+        SyncActiveBufferDirtyState();
+        _isSyncingFromSqlDdlCanvas = false;
+    }
+
+    public void HandleSqlDdlRendered(int width, int height, int durationMs, int zoomPct, int tableCount, int relationCount, SqlSchemaSyntax syntax, SqlDialect dialect)
+    {
+        if (_documentMode != DiagramDocumentMode.SqlDdl) return;
+        _isRendering = false;
+        _syntaxError = null;
+        _engineErrorMessage = null;
+        _renderDurationMs = Math.Max(1, durationMs);
+        if (width > 0 && height > 0)
+        {
+            _diagramPixelWidth = width;
+            _diagramPixelHeight = height;
+        }
+        _sqlDdlTableCount = Math.Max(0, tableCount);
+        _sqlDdlRelationCount = Math.Max(0, relationCount);
+        _sqlDdlSyntax = syntax;
+        _sqlDdlDialect = dialect;
+        if (zoomPct >= 15 && zoomPct <= 500) ZoomPercent = zoomPct;
+
+        OnPropertyChanged(nameof(IsRendering));
+        OnPropertyChanged(nameof(SyntaxError));
+        OnPropertyChanged(nameof(EngineErrorMessage));
+        OnPropertyChanged(nameof(RenderDurationMs));
+        OnPropertyChanged(nameof(DiagramPixelWidth));
+        OnPropertyChanged(nameof(DiagramPixelHeight));
+        OnPropertyChanged(nameof(SqlDdlTableCount));
+        OnPropertyChanged(nameof(SqlDdlRelationCount));
+        OnPropertyChanged(nameof(SqlDdlSyntax));
+        OnPropertyChanged(nameof(SqlDdlDialect));
+    }
+
+    public void HandleSqlDdlImportError(DiagramSyntaxError err)
+    {
+        if (_documentMode != DiagramDocumentMode.SqlDdl) return;
+        _isRendering = false;
+        _syntaxError = err;
+        OnPropertyChanged(nameof(IsRendering));
+        OnPropertyChanged(nameof(SyntaxError));
+    }
+
+    public void HandleSqlDdlSelectionChanged(Controls.SqlDdlInspectorState state)
+    {
+        if (_documentMode != DiagramDocumentMode.SqlDdl) return;
+        _sqlDdlInspectorState = state;
+        _sqlDdlSyntax = state.Syntax;
+        _sqlDdlDialect = state.Dialect;
+        _sqlDdlTableCount = state.TableCount;
+        _sqlDdlRelationCount = state.RelationCount;
+        OnPropertyChanged(nameof(SqlDdlInspectorState));
+        OnPropertyChanged(nameof(SqlDdlSyntax));
+        OnPropertyChanged(nameof(SqlDdlDialect));
+        OnPropertyChanged(nameof(SqlDdlTableCount));
+        OnPropertyChanged(nameof(SqlDdlRelationCount));
+    }
+
+    public void RunSqlDdlAction(string action, object? payload = null) => _sqlDdlBridge?.RunAction(action, payload);
+
+    public void OpenGeneratedPlantUmlEr(string pumlCode)
+    {
+        if (string.IsNullOrWhiteSpace(pumlCode)) return;
+        if (!ConfirmDiscardIfDirty()) return;
+        ClearNavigationHistory();
+        _suggestedUntitledStem = "er-diagram";
+        LoadFreshContent(pumlCode, null, pumlCode, dirty: true, preferredMode: DiagramDocumentMode.PlantUML);
+        ShowTransientStatus("Opened generated PlantUML ER diagram");
+    }
+
+    public async Task CopyFormattedSqlToClipboardAsync(SqlDialect? dialect = null)
+    {
+        if (_sqlDdlBridge is null) return;
+        try
+        {
+            var sql = await _sqlDdlBridge.ExportFormattedSqlAsync(dialect?.RawValue());
+            if (!string.IsNullOrEmpty(sql))
+            {
+                Clipboard.SetText(sql);
+                ShowTransientStatus("Copied formatted SQL to clipboard");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowTransientStatus($"SQL export failed: {ex.Message}", isWarning: true);
+        }
+    }
+
+    public async Task CopyFormattedDbmlToClipboardAsync()
+    {
+        if (_sqlDdlBridge is null) return;
+        try
+        {
+            var dbml = await _sqlDdlBridge.ExportFormattedDbmlAsync();
+            if (!string.IsNullOrEmpty(dbml))
+            {
+                Clipboard.SetText(dbml);
+                ShowTransientStatus("Copied DBML to clipboard");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowTransientStatus($"DBML export failed: {ex.Message}", isWarning: true);
+        }
+    }
+
     public void UpdateCursorPosition(int line, int column)
     {
         if (_cursorLine != line)
@@ -849,6 +1040,24 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         _suggestedUntitledStem = "whiteboard";
         LoadFreshContent(WhiteboardSupport.BlankWhiteboardXml, null, WhiteboardSupport.BlankWhiteboardXml, dirty: false, preferredMode: DiagramDocumentMode.Whiteboard);
         ShowTransientStatus("New blank whiteboard (.drawio)");
+    }
+
+    public void CreateBlankSqlDdlDiagram()
+    {
+        if (!ConfirmDiscardIfDirty()) return;
+        ClearNavigationHistory();
+        _suggestedUntitledStem = "schema";
+        LoadFreshContent(SqlDdlSupport.BlankSqlDdl, null, SqlDdlSupport.BlankSqlDdl, dirty: false, preferredMode: DiagramDocumentMode.SqlDdl);
+        ShowTransientStatus("New blank SQL DDL schema (.sql)");
+    }
+
+    public void CreateBlankDbmlDiagram()
+    {
+        if (!ConfirmDiscardIfDirty()) return;
+        ClearNavigationHistory();
+        _suggestedUntitledStem = "schema";
+        LoadFreshContent(SqlDdlSupport.BlankDbml, null, SqlDdlSupport.BlankDbml, dirty: false, preferredMode: DiagramDocumentMode.SqlDdl);
+        ShowTransientStatus("New blank DBML schema (.dbml)");
     }
 
     public void CreateBlankMarkdownDocument()
@@ -1405,6 +1614,19 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
 
     public async Task<JpegExportResult> ExportCurrentDiagramJpegAsync(JpegExportOptions opts)
     {
+        if (_documentMode == DiagramDocumentMode.SqlDdl)
+        {
+            if (_syntaxError is { } err)
+                throw PlantUmlServiceException.ExportError($"Fix SQL DDL / DBML error at line {err.Line}: {err.Message}");
+            if (_sqlDdlBridge is null)
+                throw PlantUmlServiceException.ExportError("Show the Diagram pane (Ctrl+2) to export this schema diagram.");
+
+            var svgInfo = await _sqlDdlBridge.ExportSvgAsync();
+            var metrics = PlantUmlRenderService.ComputeExportMetrics(svgInfo.Width, svgInfo.Height, opts.SizingMode);
+            var pngData = await _sqlDdlBridge.RasterizePngAsync(metrics.PixelWidth, metrics.PixelHeight, opts.BackgroundColorHex);
+            return PlantUmlRenderService.CompositePngToJpeg(pngData, opts.Quality, opts.BackgroundColorHex, metrics.EffectiveDpi);
+        }
+
         if (_documentMode == DiagramDocumentMode.Whiteboard)
         {
             if (_syntaxError is { } err)
@@ -1436,6 +1658,18 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
 
     public async Task<byte[]> ExportCurrentDiagramPngAsync(double scaleMultiplier = 2.0)
     {
+        if (_documentMode == DiagramDocumentMode.SqlDdl)
+        {
+            if (_syntaxError is { } err)
+                throw PlantUmlServiceException.ExportError($"Fix SQL DDL / DBML error at line {err.Line}: {err.Message}");
+            if (_sqlDdlBridge is null)
+                throw PlantUmlServiceException.ExportError("Show the Diagram pane (Ctrl+2) to export this schema diagram.");
+
+            var svgInfo = await _sqlDdlBridge.ExportSvgAsync();
+            var metrics = PlantUmlRenderService.ComputeExportMetrics(svgInfo.Width, svgInfo.Height, new JpegSizingMode.ScaleMultiplier(scaleMultiplier));
+            return await _sqlDdlBridge.RasterizePngAsync(metrics.PixelWidth, metrics.PixelHeight, null);
+        }
+
         if (_documentMode == DiagramDocumentMode.Whiteboard)
         {
             if (_syntaxError is { } err)
@@ -1465,6 +1699,17 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
 
     public async Task<byte[]> ExportCurrentDiagramSvgAsync()
     {
+        if (_documentMode == DiagramDocumentMode.SqlDdl)
+        {
+            if (_syntaxError is { } err)
+                throw PlantUmlServiceException.ExportError($"Fix SQL DDL / DBML error at line {err.Line}: {err.Message}");
+            if (_sqlDdlBridge is null)
+                throw PlantUmlServiceException.ExportError("Show the Diagram pane (Ctrl+2) to export this schema diagram.");
+
+            var svgInfo = await _sqlDdlBridge.ExportSvgAsync();
+            return Encoding.UTF8.GetBytes(svgInfo.Svg);
+        }
+
         if (_documentMode == DiagramDocumentMode.Whiteboard)
         {
             if (_syntaxError is { } err)
@@ -1774,6 +2019,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         _renderCts?.Cancel();
         _bpmnImportCts?.Cancel();
         _whiteboardImportCts?.Cancel();
+        _sqlDdlImportCts?.Cancel();
         _webPreviewCts?.Cancel();
 
         _hasActiveDocument = false;
@@ -2331,6 +2577,25 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 OnPropertyChanged(nameof(BpmnImportRevision));
             }
         }
+        else if (_documentMode == DiagramDocumentMode.SqlDdl)
+        {
+            if (SqlDdlValidator.Validate(_sourceCode) is { } err)
+            {
+                _syntaxError = err;
+                OnPropertyChanged(nameof(SyntaxError));
+            }
+            else
+            {
+                _syntaxError = null;
+                _isRendering = true;
+                _sqlDdlCanvasSource = _sourceCode;
+                _sqlDdlImportRevision++;
+                OnPropertyChanged(nameof(SyntaxError));
+                OnPropertyChanged(nameof(IsRendering));
+                OnPropertyChanged(nameof(SqlDdlCanvasSource));
+                OnPropertyChanged(nameof(SqlDdlImportRevision));
+            }
+        }
         else if (_documentMode == DiagramDocumentMode.Whiteboard)
         {
             if (WhiteboardXmlValidator.Validate(_sourceCode) is { } err)
@@ -2367,6 +2632,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
             {
                 DiagramDocumentMode.Bpmn => DiagramKind.Bpmn,
                 DiagramDocumentMode.Whiteboard => DiagramKind.Whiteboard,
+                DiagramDocumentMode.SqlDdl => _sqlDdlSyntax == SqlSchemaSyntax.Dbml ? DiagramKind.Dbml : DiagramKind.SqlDdl,
                 DiagramDocumentMode.Markdown => DiagramKind.Markdown,
                 _ => DiagramKind.Custom
             })
@@ -2382,6 +2648,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
             {
                 DiagramDocumentMode.Bpmn => TemplateStore.BlankBpmnTemplateCode,
                 DiagramDocumentMode.Whiteboard => WhiteboardSupport.BlankWhiteboardXml,
+                DiagramDocumentMode.SqlDdl => _sqlDdlSyntax == SqlSchemaSyntax.Dbml ? SqlDdlSupport.BlankDbml : SqlDdlSupport.BlankSqlDdl,
                 DiagramDocumentMode.Markdown => TemplateStore.BlankMarkdownTemplateCode,
                 _ => TemplateStore.BlankTemplateCode
             });
@@ -2439,6 +2706,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         _renderCts?.Cancel();
         _bpmnImportCts?.Cancel();
         _whiteboardImportCts?.Cancel();
+        _sqlDdlImportCts?.Cancel();
         _webPreviewCts?.Cancel();
         _statusClearCts?.Cancel();
         _watchRefreshCts?.Cancel();
@@ -2501,6 +2769,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 _whiteboardSessionTextVisible = _isTextVisible;
                 _whiteboardSessionInspectorVisible = _isInspectorVisible;
                 break;
+            case DiagramDocumentMode.SqlDdl:
+                _sqlDdlSessionTextVisible = _isTextVisible;
+                _sqlDdlSessionInspectorVisible = _isInspectorVisible;
+                break;
             case DiagramDocumentMode.Markdown:
                 _markdownSessionTextVisible = _isTextVisible;
                 _markdownSessionInspectorVisible = _isInspectorVisible;
@@ -2545,6 +2817,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 _isTextVisible = _whiteboardSessionTextVisible;
                 _isInspectorVisible = _whiteboardSessionInspectorVisible;
                 break;
+            case DiagramDocumentMode.SqlDdl:
+                _isTextVisible = _sqlDdlSessionTextVisible;
+                _isInspectorVisible = _sqlDdlSessionInspectorVisible;
+                break;
             case DiagramDocumentMode.Markdown:
                 _isTextVisible = _markdownSessionTextVisible;
                 _isInspectorVisible = _markdownSessionInspectorVisible;
@@ -2578,6 +2854,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         _renderCts?.Cancel();
         _bpmnImportCts?.Cancel();
         _whiteboardImportCts?.Cancel();
+        _sqlDdlImportCts?.Cancel();
         _webPreviewCts?.Cancel();
 
         if (filePath is null) _untitledSessionId = Guid.NewGuid();
@@ -2691,6 +2968,50 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 OnPropertyChanged(nameof(IsRendering));
                 OnPropertyChanged(nameof(WhiteboardCanvasXml));
                 OnPropertyChanged(nameof(WhiteboardImportRevision));
+            }
+        }
+        else if (detectedMode == DiagramDocumentMode.SqlDdl)
+        {
+            _bpmnElementCount = 0;
+            _whiteboardElementCount = 0;
+            _diagramPixelWidth = 0;
+            _diagramPixelHeight = 0;
+            _lastValidSvg = string.Empty;
+            _params = new DiagramParameters();
+            var summary = SqlDdlValidator.QuickSummary(code, filePath);
+            _sqlDdlSyntax = summary.Syntax;
+            _sqlDdlDialect = SqlDdlSupport.DetectDialect(code);
+            _sqlDdlTableCount = summary.TableCount;
+            _sqlDdlRelationCount = summary.RelationCount;
+            OnPropertyChanged(nameof(BpmnElementCount));
+            OnPropertyChanged(nameof(WhiteboardElementCount));
+            OnPropertyChanged(nameof(DiagramPixelWidth));
+            OnPropertyChanged(nameof(DiagramPixelHeight));
+            OnPropertyChanged(nameof(DisplayedSvg));
+            OnPropertyChanged(nameof(Params));
+            OnPropertyChanged(nameof(SqlDdlSyntax));
+            OnPropertyChanged(nameof(SqlDdlDialect));
+            OnPropertyChanged(nameof(SqlDdlTableCount));
+            OnPropertyChanged(nameof(SqlDdlRelationCount));
+            _isSyncingFromInspector = false;
+            _isSyncingFromBpmnCanvas = false;
+            _isSyncingFromWhiteboardCanvas = false;
+            _isSyncingFromSqlDdlCanvas = false;
+            if (SqlDdlValidator.Validate(code) is { } sqlErr)
+            {
+                _isRendering = false;
+                _syntaxError = sqlErr;
+                OnPropertyChanged(nameof(IsRendering));
+                OnPropertyChanged(nameof(SyntaxError));
+            }
+            else
+            {
+                _isRendering = true;
+                _sqlDdlCanvasSource = code;
+                _sqlDdlImportRevision++;
+                OnPropertyChanged(nameof(IsRendering));
+                OnPropertyChanged(nameof(SqlDdlCanvasSource));
+                OnPropertyChanged(nameof(SqlDdlImportRevision));
             }
         }
         else
@@ -2844,6 +3165,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     {
         if (_documentMode != DiagramDocumentMode.Whiteboard) return;
         _whiteboardImportCts?.Cancel();
+        _sqlDdlImportCts?.Cancel();
         _whiteboardImportCts = new CancellationTokenSource();
         var token = _whiteboardImportCts.Token;
         var xmlSnapshot = _sourceCode;
@@ -2875,6 +3197,60 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                         OnPropertyChanged(nameof(IsRendering));
                         OnPropertyChanged(nameof(WhiteboardCanvasXml));
                         OnPropertyChanged(nameof(WhiteboardImportRevision));
+                    }
+                });
+            }
+            catch (OperationCanceledException) { }
+        }, token);
+    }
+
+    private void ScheduleSqlDdlImportFromEditor(int debounceMs)
+    {
+        if (_documentMode != DiagramDocumentMode.SqlDdl) return;
+        _sqlDdlImportCts?.Cancel();
+        _sqlDdlImportCts = new CancellationTokenSource();
+        var token = _sqlDdlImportCts.Token;
+        var srcSnapshot = _sourceCode;
+        var pathSnapshot = _currentFilePath;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (debounceMs > 0) await Task.Delay(debounceMs, token);
+                if (token.IsCancellationRequested) return;
+                var validationErr = SqlDdlValidator.Validate(srcSnapshot);
+                var summary = SqlDdlValidator.QuickSummary(srcSnapshot, pathSnapshot);
+                var dialect = SqlDdlSupport.DetectDialect(srcSnapshot);
+                Application.Current?.Dispatcher.Invoke(() =>
+                {
+                    if (token.IsCancellationRequested) return;
+                    _sqlDdlSyntax = summary.Syntax;
+                    _sqlDdlDialect = dialect;
+                    _sqlDdlTableCount = summary.TableCount;
+                    _sqlDdlRelationCount = summary.RelationCount;
+                    OnPropertyChanged(nameof(SqlDdlSyntax));
+                    OnPropertyChanged(nameof(SqlDdlDialect));
+                    OnPropertyChanged(nameof(SqlDdlTableCount));
+                    OnPropertyChanged(nameof(SqlDdlRelationCount));
+
+                    if (validationErr is not null)
+                    {
+                        _isRendering = false;
+                        _syntaxError = validationErr;
+                        OnPropertyChanged(nameof(IsRendering));
+                        OnPropertyChanged(nameof(SyntaxError));
+                    }
+                    else
+                    {
+                        _syntaxError = null;
+                        _isRendering = true;
+                        _sqlDdlCanvasSource = srcSnapshot;
+                        _sqlDdlImportRevision++;
+                        OnPropertyChanged(nameof(SyntaxError));
+                        OnPropertyChanged(nameof(IsRendering));
+                        OnPropertyChanged(nameof(SqlDdlCanvasSource));
+                        OnPropertyChanged(nameof(SqlDdlImportRevision));
                     }
                 });
             }
@@ -3054,6 +3430,8 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         if (settings.BpmnInspectorVisible is bool bi) _bpmnSessionInspectorVisible = bi;
         if (settings.WhiteboardTextVisible is bool wt) _whiteboardSessionTextVisible = wt;
         if (settings.WhiteboardInspectorVisible is bool wi) _whiteboardSessionInspectorVisible = wi;
+        if (settings.SqlDdlTextVisible is bool sdt) _sqlDdlSessionTextVisible = sdt;
+        if (settings.SqlDdlInspectorVisible is bool sdi) _sqlDdlSessionInspectorVisible = sdi;
         if (settings.MarkdownTextVisible is bool mt) _markdownSessionTextVisible = mt;
         if (settings.MarkdownInspectorVisible is bool mi) _markdownSessionInspectorVisible = mi;
         if (settings.SwaggerTextVisible is bool st) _swaggerSessionTextVisible = st;
@@ -3142,6 +3520,8 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 BpmnInspectorVisible = _bpmnSessionInspectorVisible,
                 WhiteboardTextVisible = _whiteboardSessionTextVisible,
                 WhiteboardInspectorVisible = _whiteboardSessionInspectorVisible,
+                SqlDdlTextVisible = _sqlDdlSessionTextVisible,
+                SqlDdlInspectorVisible = _sqlDdlSessionInspectorVisible,
                 MarkdownTextVisible = _markdownSessionTextVisible,
                 MarkdownInspectorVisible = _markdownSessionInspectorVisible,
                 SwaggerTextVisible = _swaggerSessionTextVisible,

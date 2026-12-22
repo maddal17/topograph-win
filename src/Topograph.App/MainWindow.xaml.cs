@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     internal Controls.DiagramPreviewControl PlantUmlPreviewControl => PlantUmlPreview;
     internal Controls.BpmnPreviewControl BpmnPreviewControl => BpmnPreview;
     internal Controls.WhiteboardPreviewControl WhiteboardPreviewControl => WhiteboardPreview;
+    internal Controls.SqlDdlPreviewControl SqlDdlPreviewControl => SqlDdlPreview;
     internal Controls.MarkdownPreviewControl MarkdownPreviewControl => MarkdownPreview;
     internal Controls.SwaggerPreviewControl SwaggerPreviewControl => SwaggerPreview;
     internal Controls.ComparePreviewControl ComparePreviewControl => ComparePreview;
@@ -222,6 +223,7 @@ public partial class MainWindow : Window
         WelcomeStart.Bind(_vm);
         _vm.AttachBpmnBridge(BpmnPreview);
         _vm.AttachWhiteboardBridge(WhiteboardPreview);
+        _vm.AttachSqlDdlBridge(SqlDdlPreview);
 
         CodeEditor.TextEdited += text => _vm.UpdateCodeFromEditor(text);
         CodeEditor.CursorPositionChanged += (line, col) => _vm.UpdateCursorPosition(line, col);
@@ -260,7 +262,16 @@ public partial class MainWindow : Window
         WhiteboardPreview.XmlChangedFromCanvas += (xml, w, h, count) => _vm.UpdateCodeFromWhiteboardCanvas(xml, w, h, count);
         WhiteboardPreview.Rendered += (w, h, ms, zp, count) => _vm.HandleWhiteboardRendered(w, h, ms, zp, count);
         WhiteboardPreview.ImportError += err => _vm.HandleWhiteboardImportError(err);
+        WhiteboardPreview.SelectionChanged += st => RunOnUi(() => _vm.HandleWhiteboardSelectionChanged(st));
         WhiteboardPreview.ZoomChangedFromViewport += z => _vm.ZoomPercent = z;
+
+        SqlDdlPreview.CodeChangedFromCanvas += (code, w, h, tables, rels, syn, dia) => RunOnUi(() => _vm.UpdateCodeFromSqlDdlCanvas(code, w, h, tables, rels, syn, dia));
+        SqlDdlPreview.Rendered += (w, h, ms, zp, tables, rels, syn, dia) => RunOnUi(() => _vm.HandleSqlDdlRendered(w, h, ms, zp, tables, rels, syn, dia));
+        SqlDdlPreview.ImportError += err => RunOnUi(() => _vm.HandleSqlDdlImportError(err));
+        SqlDdlPreview.SelectionChanged += st => RunOnUi(() => _vm.HandleSqlDdlSelectionChanged(st));
+        SqlDdlPreview.NavigateToLineRequested += (line, label) => RunOnUi(() => _vm.NavigateToSourceLine(line, label));
+        SqlDdlPreview.OpenPlantUmlErRequested += code => RunOnUi(() => _vm.OpenGeneratedPlantUmlEr(code));
+        SqlDdlPreview.ZoomChangedFromViewport += z => RunOnUi(() => _vm.ZoomPercent = z);
 
         ComparePreview.CompareReady += (strategy, drift) => RunOnUi(() => _vm.HandleCompareReady(strategy, drift));
         ComparePreview.CompareError += msg => RunOnUi(() => _vm.HandleCompareError(msg));
@@ -357,6 +368,7 @@ public partial class MainWindow : Window
 
         bool isBpmn = _vm.DocumentMode == DiagramDocumentMode.Bpmn;
         bool isWhiteboard = _vm.DocumentMode == DiagramDocumentMode.Whiteboard;
+        bool isSqlDdl = _vm.DocumentMode == DiagramDocumentMode.SqlDdl;
         bool isMarkdown = _vm.DocumentMode == DiagramDocumentMode.Markdown;
         bool isSwagger = _vm.DocumentMode == DiagramDocumentMode.Swagger;
         bool isDiagram = _vm.DocumentMode.IsDiagramFormat();
@@ -546,6 +558,7 @@ public partial class MainWindow : Window
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
+                SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
                 CompareHostGrid.Visibility = Visibility.Visible;
@@ -599,6 +612,7 @@ public partial class MainWindow : Window
                 CompareHostGrid.Visibility = Visibility.Collapsed;
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
+                SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Visible;
@@ -619,6 +633,7 @@ public partial class MainWindow : Window
                 CompareHostGrid.Visibility = Visibility.Collapsed;
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
+                SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Visible;
@@ -632,12 +647,32 @@ public partial class MainWindow : Window
                     _vm.ZoomFitNonce,
                     _vm.PreviewReloadNonce);
             }
+            else if (isSqlDdl)
+            {
+                CompareHostGrid.Visibility = Visibility.Collapsed;
+                PlantUmlPreview.Visibility = Visibility.Collapsed;
+                BpmnPreview.Visibility = Visibility.Collapsed;
+                WhiteboardPreview.Visibility = Visibility.Collapsed;
+                MarkdownPreview.Visibility = Visibility.Collapsed;
+                SwaggerPreview.Visibility = Visibility.Collapsed;
+                SqlDdlPreview.Visibility = Visibility.Visible;
+                SqlDdlPreview.UpdateState(
+                    _vm.SqlDdlCanvasSource,
+                    _vm.SqlDdlImportRevision,
+                    _vm.ActiveDocumentIdentity,
+                    _vm.SqlDdlSyntax,
+                    _vm.ZoomPercent,
+                    _vm.CanvasBackdrop,
+                    _vm.ZoomFitNonce,
+                    _vm.PreviewReloadNonce);
+            }
             else if (isMarkdown)
             {
                 CompareHostGrid.Visibility = Visibility.Collapsed;
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
+                SqlDdlPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Visible;
                 MarkdownPreview.UpdateState(
@@ -655,6 +690,7 @@ public partial class MainWindow : Window
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
+                SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Visible;
                 SwaggerPreview.UpdateState(
@@ -671,6 +707,7 @@ public partial class MainWindow : Window
                 CompareHostGrid.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
+                SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
                 PlantUmlPreview.Visibility = Visibility.Visible;
@@ -699,6 +736,7 @@ public partial class MainWindow : Window
                 {
                     DiagramDocumentMode.Bpmn => "MODE:BPMN-2.0",
                     DiagramDocumentMode.Whiteboard => "MODE:DRAW.IO",
+                    DiagramDocumentMode.SqlDdl => _vm.SqlDdlSyntax == SqlSchemaSyntax.Dbml ? "MODE:DBML" : $"MODE:SQL-{_vm.SqlDdlDialect.ShortLabel().ToUpperInvariant()}",
                     DiagramDocumentMode.Markdown => "MODE:MARKDOWN",
                     DiagramDocumentMode.Swagger => "MODE:SWAGGER",
                     _ => "MODE:PLANTUML"
@@ -1037,6 +1075,8 @@ public partial class MainWindow : Window
     private void OnMenuNewBlankClick(object sender, RoutedEventArgs e) => _vm.CreateBlankDiagram();
     private void OnMenuNewBlankBpmnClick(object sender, RoutedEventArgs e) => _vm.CreateBlankBpmnDiagram();
     private void OnMenuNewBlankWhiteboardClick(object sender, RoutedEventArgs e) => _vm.CreateBlankWhiteboardDiagram();
+    private void OnMenuNewBlankSqlDdlClick(object sender, RoutedEventArgs e) => _vm.CreateBlankSqlDdlDiagram();
+    private void OnMenuNewBlankDbmlClick(object sender, RoutedEventArgs e) => _vm.CreateBlankDbmlDiagram();
     private void OnMenuNewBlankMarkdownClick(object sender, RoutedEventArgs e) => _vm.CreateBlankMarkdownDocument();
     private void OnSettingsClick(object sender, RoutedEventArgs e) => _vm.OpenSettings();
     private void OnMenuNewInFolderClick(object sender, RoutedEventArgs e) => _vm.CreateNewDiagramInFolder();

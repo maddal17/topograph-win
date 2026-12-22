@@ -19,6 +19,7 @@ public partial class InspectorPanelControl : UserControl
     public void Bind(StudioViewModel viewModel)
     {
         _vm = viewModel;
+        SqlDdlInspector.Bind(viewModel);
         _vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(StudioViewModel.DocumentMode)
@@ -29,6 +30,7 @@ public partial class InspectorPanelControl : UserControl
                 or nameof(StudioViewModel.IsBpmnSimulationActive)
                 or nameof(StudioViewModel.WhiteboardElementCount)
                 or nameof(StudioViewModel.WhiteboardSnapToGrid)
+                or nameof(StudioViewModel.WhiteboardInspectorState)
                 or nameof(StudioViewModel.IsCompareModeActive)
                 or nameof(StudioViewModel.CompareReport)
                 or nameof(StudioViewModel.CompareErrorMessage)
@@ -65,12 +67,24 @@ public partial class InspectorPanelControl : UserControl
             PlantUmlInspectorGrid.Visibility = Visibility.Collapsed;
             BpmnInspectorGrid.Visibility = Visibility.Collapsed;
             WhiteboardInspectorGrid.Visibility = Visibility.Collapsed;
+            SqlDdlInspector.Visibility = Visibility.Collapsed;
             WebDocInspectorGrid.Visibility = Visibility.Collapsed;
             CompareInspectorGrid.Visibility = Visibility.Visible;
             BuildCompareInspector();
             return;
         }
         CompareInspectorGrid.Visibility = Visibility.Collapsed;
+        if (_vm.DocumentMode == DiagramDocumentMode.SqlDdl)
+        {
+            PlantUmlInspectorGrid.Visibility = Visibility.Collapsed;
+            BpmnInspectorGrid.Visibility = Visibility.Collapsed;
+            WhiteboardInspectorGrid.Visibility = Visibility.Collapsed;
+            WebDocInspectorGrid.Visibility = Visibility.Collapsed;
+            SqlDdlInspector.Visibility = Visibility.Visible;
+            SqlDdlInspector.RefreshUI();
+            return;
+        }
+        SqlDdlInspector.Visibility = Visibility.Collapsed;
         if (_vm.DocumentMode is DiagramDocumentMode.Markdown or DiagramDocumentMode.Swagger)
         {
             PlantUmlInspectorGrid.Visibility = Visibility.Collapsed;
@@ -99,6 +113,7 @@ public partial class InspectorPanelControl : UserControl
             WhiteboardSizeText.Text = _vm.DiagramPixelWidth > 0 ? $"{_vm.DiagramPixelWidth} \u00D7 {_vm.DiagramPixelHeight} px" : "\u2014";
             WhiteboardZoomText.Text = $"{_vm.ZoomPercent}%";
             WhiteboardSnapCheck.IsChecked = _vm.WhiteboardSnapToGrid;
+            BuildWhiteboardFormatControls(_vm.WhiteboardInspectorState);
             _isRefreshing = false;
             return;
         }
@@ -747,6 +762,101 @@ public partial class InspectorPanelControl : UserControl
     private void OnWhiteboardSnapChanged(object sender, RoutedEventArgs e)
     {
         if (_isRefreshing || _vm is null) return;
-        _vm.WhiteboardSnapToGrid = WhiteboardSnapCheck.IsChecked == true;
+        bool enabled = WhiteboardSnapCheck.IsChecked == true;
+        _vm.WhiteboardSnapToGrid = enabled;
+        _vm.RunWhiteboardAction("setCanvasOption", new Dictionary<string, object?> { ["snapToGrid"] = enabled });
+    }
+
+    private void BuildWhiteboardFormatControls(WhiteboardInspectorState wb)
+    {
+        if (_vm is null) return;
+        WhiteboardFormatHost.Children.Clear();
+
+        // Canvas options
+        var canvasStack = new StackPanel();
+        canvasStack.Children.Add(MakeBoolCheck("Show Grid", wb.Canvas.GridEnabled, v => _vm.RunWhiteboardAction("setCanvasOption", new Dictionary<string, object?> { ["gridEnabled"] = v })));
+        canvasStack.Children.Add(MakeBoolCheck("Alignment Guides", wb.Canvas.GuidesEnabled, v => _vm.RunWhiteboardAction("setCanvasOption", new Dictionary<string, object?> { ["guidesEnabled"] = v })));
+        canvasStack.Children.Add(MakeBoolCheck("Page View", wb.Canvas.PageView, v => _vm.RunWhiteboardAction("setCanvasOption", new Dictionary<string, object?> { ["pageView"] = v })));
+        WhiteboardFormatHost.Children.Add(MakeCard("CANVAS OPTIONS", canvasStack));
+
+        if (wb.SelectionCount == 0)
+        {
+            var hint = new TextBlock
+            {
+                Text = "Select a shape or connector to edit fill, stroke, arrows, typography, and geometry.",
+                FontSize = 11,
+                TextWrapping = TextWrapping.Wrap
+            };
+            hint.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
+            WhiteboardFormatHost.Children.Add(MakeCard("FORMAT INSPECTOR", hint));
+            return;
+        }
+
+        // Style card
+        var styleStack = new StackPanel();
+        if (wb.HasVertex)
+        {
+            styleStack.Children.Add(MakeBoolCheck("Fill Enabled", wb.HasFill, v => _vm.ApplyWhiteboardStyle(new() { ["fillColor"] = v ? (wb.FillColor == "none" ? "#ffffff" : wb.FillColor) : "none" })));
+            styleStack.Children.Add(MakeBoolCheck("Rounded Corners", wb.Rounded, v => _vm.ApplyWhiteboardStyle(new() { ["rounded"] = v })));
+            styleStack.Children.Add(MakeBoolCheck("Drop Shadow", wb.Shadow, v => _vm.ApplyWhiteboardStyle(new() { ["shadow"] = v })));
+        }
+        styleStack.Children.Add(MakeBoolCheck("Stroke Enabled", wb.HasStroke, v => _vm.ApplyWhiteboardStyle(new() { ["strokeColor"] = v ? (wb.StrokeColor == "none" ? "#475569" : wb.StrokeColor) : "none" })));
+        string[] dashes = ["solid", "dashed", "dotted"];
+        styleStack.Children.Add(MakeStringComboRow("Dash", dashes, wb.DashStyle, v => _vm.ApplyWhiteboardStyle(new() { ["dashStyle"] = v })));
+        WhiteboardFormatHost.Children.Add(MakeCard($"STYLE ({wb.SelectionCount} selected)", styleStack));
+
+        // Connector options
+        if (wb.HasEdge)
+        {
+            var edgeStack = new StackPanel();
+            string[] routes = ["orthogonal", "straight", "curved", "entity"];
+            edgeStack.Children.Add(MakeStringComboRow("Routing", routes, wb.EdgeRoute, v => _vm.ApplyWhiteboardStyle(new() { ["edgeRoute"] = v })));
+            string[] arrows = ["none", "classic", "block", "open", "diamond", "oval"];
+            edgeStack.Children.Add(MakeStringComboRow("Start Arrow", arrows, wb.StartArrow, v => _vm.ApplyWhiteboardStyle(new() { ["startArrow"] = v })));
+            edgeStack.Children.Add(MakeStringComboRow("End Arrow", arrows, wb.EndArrow, v => _vm.ApplyWhiteboardStyle(new() { ["endArrow"] = v })));
+            var edgeBtns = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+            var revBtn = new Button { Content = "Reverse", Margin = new Thickness(0, 0, 6, 0), Padding = new Thickness(8, 3, 8, 3) };
+            revBtn.SetResourceReference(StyleProperty, "BlueprintButtonStyle");
+            revBtn.Click += (_, _) => _vm.RunWhiteboardAction("reverseEdge");
+            var rstBtn = new Button { Content = "Reset Route", Padding = new Thickness(8, 3, 8, 3) };
+            rstBtn.SetResourceReference(StyleProperty, "BlueprintButtonStyle");
+            rstBtn.Click += (_, _) => _vm.RunWhiteboardAction("resetEdgeRoute");
+            edgeBtns.Children.Add(revBtn);
+            edgeBtns.Children.Add(rstBtn);
+            edgeStack.Children.Add(edgeBtns);
+            WhiteboardFormatHost.Children.Add(MakeCard("CONNECTOR", edgeStack));
+        }
+
+        // Typography card
+        var txtStack = new StackPanel();
+        txtStack.Children.Add(MakeBoolCheck("Bold", wb.Bold, v => _vm.ApplyWhiteboardStyle(new() { ["bold"] = v })));
+        txtStack.Children.Add(MakeBoolCheck("Italic", wb.Italic, v => _vm.ApplyWhiteboardStyle(new() { ["italic"] = v })));
+        txtStack.Children.Add(MakeBoolCheck("Underline", wb.Underline, v => _vm.ApplyWhiteboardStyle(new() { ["underline"] = v })));
+        WhiteboardFormatHost.Children.Add(MakeCard("TEXT", txtStack));
+
+        // Arrange card
+        var arrGrid = new Grid();
+        arrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        arrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+        arrGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        arrGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        arrGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        (string Label, string Action, int Col, int Row)[] zActions =
+        [
+            ("To Front", "bringToFront", 0, 0),
+            ("Forward", "bringForward", 2, 0),
+            ("Backward", "sendBackward", 0, 1),
+            ("To Back", "sendToBack", 2, 1)
+        ];
+        foreach (var (lbl, act, col, row) in zActions)
+        {
+            var b = new Button { Content = lbl, Margin = new Thickness(0, 0, 0, 4), Padding = new Thickness(6, 3, 6, 3) };
+            b.SetResourceReference(StyleProperty, "BlueprintButtonStyle");
+            b.Click += (_, _) => _vm.RunWhiteboardAction(act);
+            Grid.SetColumn(b, col);
+            Grid.SetRow(b, row);
+            arrGrid.Children.Add(b);
+        }
+        WhiteboardFormatHost.Children.Add(MakeCard("ARRANGE", arrGrid));
     }
 }

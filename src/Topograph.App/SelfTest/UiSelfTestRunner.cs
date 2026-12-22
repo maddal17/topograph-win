@@ -89,6 +89,8 @@ internal static class UiSelfTestRunner
             var swaggerJsonPath = Path.Combine(workspaceDir, "swagger.json");
             var openapiYamlPath = Path.Combine(workspaceDir, "openapi.yaml");
             var notesPath = Path.Combine(workspaceDir, "notes.txt");
+            var sqlInitPath = Path.Combine(workspaceDir, "commerce.sql");
+            var dbmlInitPath = Path.Combine(workspaceDir, "commerce.dbml");
 
             const string includeCode = "skinparam defaultFontName Segoe UI\n";
             const string archCode = """
@@ -185,6 +187,8 @@ internal static class UiSelfTestRunner
             File.WriteAllText(swaggerJsonPath, swaggerJson, Encoding.UTF8);
             File.WriteAllText(openapiYamlPath, openapiYaml, Encoding.UTF8);
             File.WriteAllText(notesPath, "Plain text note\n", Encoding.UTF8);
+            File.WriteAllText(sqlInitPath, SqlDdlSupport.StarterEcommerceSqlDdl, Encoding.UTF8);
+            File.WriteAllText(dbmlInitPath, SqlDdlSupport.StarterEcommerceDbml, Encoding.UTF8);
 
             // Init git repo with initial commit so Extended view + Git Compare work
             RunGit(workspaceDir, "init");
@@ -612,6 +616,57 @@ internal static class UiSelfTestRunner
                 vm.ToggleDiagramFullScreen(); await PumpDispatcherAsync(60); AssertTrue(vm.IsDiagramFullScreen, "FullScreen failed ON");
                 vm.ToggleDiagramFullScreen(); await PumpDispatcherAsync(60); AssertTrue(!vm.IsDiagramFullScreen, "FullScreen failed OFF");
                 return "All 4 secondary dialogs + Sidebar/Text/Inspector/Placement/FullScreen toggles OK";
+            });
+
+            // 13. SQL DDL / DBML Designer & Whiteboard Format Inspector
+            await RunSection("13. SQL DDL/DBML & Whiteboard Inspector", async () =>
+            {
+                var sqlPath = Path.Combine(workspaceDir, "commerce.sql");
+                var dbmlPath = Path.Combine(workspaceDir, "commerce.dbml");
+                File.WriteAllText(sqlPath, SqlDdlSupport.StarterEcommerceSqlDdl, Encoding.UTF8);
+                File.WriteAllText(dbmlPath, SqlDdlSupport.StarterEcommerceDbml, Encoding.UTF8);
+
+                vm.OpenFile(sqlPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.SqlDdl && !vm.IsRendering && vm.SqlDdlTableCount == 4 && vm.SqlDdlRelationCount == 3 && vm.DiagramPixelWidth > 0,
+                    TimeSpan.FromSeconds(25), "SQL DDL WebView2 render");
+                AssertTrue(window.SqlDdlPreviewControl.Visibility == Visibility.Visible, "SqlDdlPreview not visible");
+
+                var (svg, sw, sh) = await window.SqlDdlPreviewControl.ExportSvgAsync();
+                AssertTrue(svg.Contains("<svg", StringComparison.OrdinalIgnoreCase) && sw > 0 && sh > 0, "SQL DDL ExportSvgAsync invalid");
+                var png = await window.SqlDdlPreviewControl.RasterizePngAsync(600, 400, "#FFFFFF");
+                AssertTrue(IsPngHeader(png), "SQL DDL RasterizePngAsync did not return PNG");
+                var pumlEr = await window.SqlDdlPreviewControl.ExportPlantUmlErAsync();
+                AssertTrue(pumlEr.Contains("@startuml", StringComparison.OrdinalIgnoreCase), "ExportPlantUmlErAsync missing @startuml");
+                var formattedSql = await window.SqlDdlPreviewControl.ExportFormattedSqlAsync("postgresql");
+                AssertTrue(formattedSql.Contains("CREATE TABLE", StringComparison.OrdinalIgnoreCase), "ExportFormattedSqlAsync missing CREATE TABLE");
+                var formattedDbml = await window.SqlDdlPreviewControl.ExportFormattedDbmlAsync();
+                AssertTrue(formattedDbml.Contains("Table ", StringComparison.OrdinalIgnoreCase), "ExportFormattedDbmlAsync missing Table");
+
+                vm.RunSqlDdlAction("addTable");
+                await WaitUntilAsync(() => vm.SqlDdlTableCount >= 5, TimeSpan.FromSeconds(10), "SQL DDL addTable action");
+                vm.RunSqlDdlAction("autoLayout");
+                await PumpDispatcherAsync(250);
+
+                // Restore clean & open DBML
+                vm.UpdateCodeFromEditor(SqlDdlSupport.StarterEcommerceSqlDdl);
+                vm.SaveDocument();
+                vm.OpenFile(dbmlPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.SqlDdl && vm.SqlDdlSyntax == SqlSchemaSyntax.Dbml && vm.SqlDdlTableCount == 4,
+                    TimeSpan.FromSeconds(20), "DBML WebView2 render");
+
+                // Whiteboard v2.0 Format Inspector check
+                vm.OpenFile(boardPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.Whiteboard && vm.WhiteboardElementCount > 0,
+                    TimeSpan.FromSeconds(15), "Whiteboard v2.0 render");
+                vm.RunWhiteboardAction("selectAll");
+                await WaitUntilAsync(() => vm.WhiteboardInspectorState.SelectionCount > 0,
+                    TimeSpan.FromSeconds(8), "Whiteboard selectionChanged state");
+                vm.ApplyWhiteboardStyle(new Dictionary<string, object?> { ["shadow"] = true });
+                await PumpDispatcherAsync(200);
+                var (wbSvg, wbw, wbh) = await window.WhiteboardPreviewControl.ExportSvgAsync();
+                AssertTrue(wbSvg.Contains("<svg", StringComparison.OrdinalIgnoreCase) && wbw > 0 && wbh > 0, "Whiteboard v2.0 SVG export invalid");
+
+                return $"SQL DDL (4->5 tbls, 3 rels), DBML (4 tbls), SVG/PNG/ER/SQL/DBML exports, Whiteboard v2.0 Format Inspector ({vm.WhiteboardInspectorState.SelectionCount} sel) OK";
             });
         }
         finally

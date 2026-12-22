@@ -5,6 +5,7 @@ public enum DiagramDocumentMode
     PlantUML,
     Bpmn,
     Whiteboard,
+    SqlDdl,
     Markdown,
     Swagger
 }
@@ -12,7 +13,7 @@ public enum DiagramDocumentMode
 public static class DiagramDocumentModeExtensions
 {
     public static bool IsDiagramFormat(this DiagramDocumentMode mode) =>
-        mode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn or DiagramDocumentMode.Whiteboard;
+        mode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn or DiagramDocumentMode.Whiteboard or DiagramDocumentMode.SqlDdl;
 }
 
 public enum LayoutDirection

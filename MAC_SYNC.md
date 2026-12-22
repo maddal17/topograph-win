@@ -21,7 +21,7 @@
 
 ## Pending Mac Commits (`035b639..41c65da`)
 
-- [ ] `1486a49` (2026-12-20) — Add SQL DDL / DBML Visual Schema Designer and Whiteboard Format Inspector updates
+- [x] `1486a49` (2026-12-20) — Add SQL DDL / DBML Visual Schema Designer and Whiteboard Format Inspector updates *(Iteration 1: 20/20 xUnit, 14/14 `--self-test-ui`, CLI validated)*
 - [ ] `d775b45` (2026-12-23) — Add PG Docker Workbench, EF Core migrations extractor, JSON/HTTP viewer, and streamlined Start screen
 - [ ] `0c99006` (2026-12-23) — Phase 1: Editor find/replace, workspace search, embedded PlantUML in Markdown, unified menus, and PicoWeb lifecycle
 - [ ] `fc66587` (2026-12-23) — Phase 2: Multi-window sessions, recent workspaces, in-app Manual, and keyboard shortcuts cheat sheet

@@ -8,6 +8,8 @@
   --wb-accent-soft: rgba(2, 132, 199, 0.14);
   --wb-input-bg: rgba(248, 250, 252, 0.95);
   --wb-shadow: 0 4px 18px rgba(15, 23, 42, 0.10);
+  --wb-grid-size: 20px;
+  --wb-grid-color: rgba(15, 23, 42, 0.055);
 }
 
 html, body {
@@ -28,9 +30,13 @@ body.backdrop-light {
 body.backdrop-grid {
   background-color: #f8fafc;
   background-image:
-    linear-gradient(to right, rgba(15, 23, 42, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(15, 23, 42, 0.06) 1px, transparent 1px);
-  background-size: 20px 20px;
+    linear-gradient(to right, var(--wb-grid-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--wb-grid-color) 1px, transparent 1px);
+  background-size: var(--wb-grid-size) var(--wb-grid-size);
+}
+
+body.backdrop-grid.wb-grid-hidden {
+  background-image: none;
 }
 
 body.backdrop-dark {
@@ -44,6 +50,14 @@ body.backdrop-dark {
   --wb-accent-soft: rgba(34, 211, 238, 0.16);
   --wb-input-bg: rgba(15, 23, 42, 0.85);
   --wb-shadow: 0 6px 24px rgba(0, 0, 0, 0.42);
+  --wb-grid-color: rgba(148, 163, 184, 0.08);
+}
+
+body.backdrop-dark.wb-grid-visible {
+  background-image:
+    linear-gradient(to right, var(--wb-grid-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--wb-grid-color) 1px, transparent 1px);
+  background-size: var(--wb-grid-size) var(--wb-grid-size);
 }
 
 #wb-root {
@@ -55,8 +69,8 @@ body.backdrop-dark {
 
 /* Left Stencil Palette */
 #wb-palette {
-  width: 196px;
-  min-width: 196px;
+  width: 204px;
+  min-width: 204px;
   height: 100%;
   background: var(--wb-panel-bg);
   border-right: 1px solid var(--wb-panel-border);
@@ -131,7 +145,7 @@ body.backdrop-dark {
 }
 
 .wb-stencil-section {
-  margin-bottom: 12px;
+  margin-bottom: 13px;
 }
 
 .wb-stencil-section-title {
@@ -175,8 +189,8 @@ body.backdrop-dark {
 }
 
 .wb-stencil-item svg {
-  width: 28px;
-  height: 22px;
+  width: 30px;
+  height: 23px;
   display: block;
 }
 
@@ -222,12 +236,14 @@ body.backdrop-dark {
   z-index: 20;
   max-width: calc(100% - 24px);
   overflow-x: auto;
+  white-space: nowrap;
 }
 
 .wb-tool-group {
   display: flex;
   align-items: center;
   gap: 2px;
+  flex-shrink: 0;
 }
 
 .wb-tool-btn {
@@ -245,6 +261,7 @@ body.backdrop-dark {
   gap: 3px;
   font-size: 13px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .wb-tool-btn svg {
@@ -274,6 +291,7 @@ body.backdrop-dark {
   height: 18px;
   background: var(--wb-panel-border);
   margin: 0 3px;
+  flex-shrink: 0;
 }
 
 /* Contextual Style Bar */
@@ -293,6 +311,8 @@ body.backdrop-dark {
   backdrop-filter: blur(8px);
   z-index: 19;
   max-width: calc(100% - 24px);
+  overflow-x: auto;
+  white-space: nowrap;
 }
 
 .wb-hidden {
@@ -303,18 +323,21 @@ body.backdrop-dark {
   display: flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
 }
 
 .wb-style-label {
   font-size: 10px;
   font-weight: 600;
   color: var(--wb-panel-muted);
+  white-space: nowrap;
 }
 
 .wb-swatches {
   display: flex;
   align-items: center;
   gap: 3px;
+  flex-shrink: 0;
 }
 
 .wb-swatch {
@@ -325,6 +348,7 @@ body.backdrop-dark {
   cursor: pointer;
   padding: 0;
   position: relative;
+  flex-shrink: 0;
 }
 
 body.backdrop-dark .wb-swatch {
@@ -349,6 +373,11 @@ body.backdrop-dark .wb-swatch {
   font-size: 11px;
   padding: 0 5px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .wb-mini-toggle.active {
@@ -361,19 +390,29 @@ body.backdrop-dark .wb-swatch {
 #wb-inline-editor {
   position: absolute;
   z-index: 30;
-  min-width: 90px;
-  min-height: 28px;
+  min-width: 110px;
+  min-height: 30px;
   border: 2px solid var(--wb-accent);
-  border-radius: 4px;
+  border-radius: 5px;
   background: #ffffff;
   color: #0f172a;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 13px;
+  line-height: 1.3;
   text-align: center;
-  padding: 4px 6px;
+  padding: 5px 8px;
   resize: none;
   outline: none;
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.24);
+  user-select: text;
+  -webkit-user-select: text;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+body.backdrop-dark #wb-inline-editor {
+  background: #1e293b;
+  color: #f8fafc;
 }
 
 /* Hint */

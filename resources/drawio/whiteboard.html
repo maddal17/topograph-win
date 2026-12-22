@@ -10,11 +10,11 @@
     <!-- Left Stencil / Item Palette -->
     <aside id="wb-palette" aria-label="Whiteboard Items">
       <div class="wb-palette-header">
-        <span class="wb-palette-title">Items</span>
-        <button id="wb-palette-collapse" class="wb-icon-mini" title="Hide Items Palette ([)">«</button>
+        <span class="wb-palette-title">Shapes</span>
+        <button id="wb-palette-collapse" class="wb-icon-mini" title="Hide Shapes Palette ([)">«</button>
       </div>
       <div class="wb-palette-search-wrap">
-        <input id="wb-palette-search" type="search" placeholder="Search items…" autocomplete="off" />
+        <input id="wb-palette-search" type="search" placeholder="Search shapes…" autocomplete="off" />
       </div>
       <div id="wb-palette-sections" class="wb-palette-scroll"></div>
     </aside>
@@ -23,12 +23,12 @@
     <main id="wb-stage">
       <!-- Top Floating Tool Bar -->
       <div id="wb-toolbar" role="toolbar" aria-label="Whiteboard Tools">
-        <button id="wb-palette-expand" class="wb-tool-btn wb-hidden" title="Show Items Palette ([)">
+        <button id="wb-palette-expand" class="wb-tool-btn wb-hidden" title="Show Shapes Palette ([)">
           <span class="wb-tool-glyph">☰</span>
         </button>
 
         <div class="wb-tool-group" id="wb-tool-group">
-          <button class="wb-tool-btn active" data-tool="select" title="Select & Move (V)">
+          <button class="wb-tool-btn active" data-tool="select" title="Select &amp; Move (V)">
             <svg viewBox="0 0 20 20"><path d="M4 3l12 6-5.2 1.8L9 16z" fill="currentColor"/></svg>
             <span class="wb-kbd">V</span>
           </button>
@@ -72,7 +72,7 @@
         <div class="wb-tool-group">
           <button id="wb-front" class="wb-tool-btn" title="Bring Forward">⤒</button>
           <button id="wb-back" class="wb-tool-btn" title="Send Backward">⤓</button>
-          <button id="wb-snap" class="wb-tool-btn active" title="Toggle Snap to Grid (20px)">⌗</button>
+          <button id="wb-snap" class="wb-tool-btn active" title="Toggle Snap to Grid">⌗</button>
         </div>
       </div>
 
@@ -84,15 +84,18 @@
         </div>
         <div class="wb-sep"></div>
         <div class="wb-style-group">
-          <span class="wb-style-label">Stroke</span>
+          <span class="wb-style-label">Line</span>
           <div id="wb-stroke-swatches" class="wb-swatches"></div>
           <select id="wb-stroke-width" class="wb-mini-select" title="Stroke Width">
             <option value="1">1px</option>
+            <option value="1.5">1.5px</option>
             <option value="2">2px</option>
             <option value="3">3px</option>
             <option value="4">4px</option>
           </select>
-          <button id="wb-dashed-btn" class="wb-mini-toggle" title="Toggle Dashed Line">---</button>
+          <button id="wb-dashed-btn" class="wb-mini-toggle" title="Toggle Dashed Stroke">
+            <svg viewBox="0 0 20 12" width="18" height="11"><line x1="1" y1="6" x2="19" y2="6" stroke="currentColor" stroke-width="2" stroke-dasharray="4 3" stroke-linecap="round"/></svg>
+          </button>
         </div>
         <div id="wb-edge-controls" class="wb-style-group wb-hidden">
           <div class="wb-sep"></div>
@@ -104,7 +107,10 @@
           </select>
           <select id="wb-edge-arrows" class="wb-mini-select" title="Arrowheads">
             <option value="classic-none">→</option>
+            <option value="block-none">▶</option>
+            <option value="open-none">›</option>
             <option value="classic-classic">↔</option>
+            <option value="diamond-none">◇</option>
             <option value="none-none">—</option>
           </select>
         </div>
@@ -112,27 +118,69 @@
         <div class="wb-style-group">
           <span class="wb-style-label">Text</span>
           <select id="wb-font-size" class="wb-mini-select" title="Font Size">
+            <option value="10">10</option>
             <option value="11">11</option>
+            <option value="12">12</option>
             <option value="13">13</option>
-            <option value="15">15</option>
+            <option value="14">14</option>
+            <option value="16">16</option>
             <option value="18">18</option>
             <option value="22">22</option>
+            <option value="26">26</option>
           </select>
+          <button id="wb-edit-text-btn" class="wb-mini-toggle" title="Edit Selected Text (Enter / F2 / Double-click)">
+            <svg viewBox="0 0 16 16" width="13" height="13"><path d="M3 3.5h10M8 3.5v9M6 12.5h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          </button>
         </div>
       </div>
 
       <!-- SVG Canvas & Laser Layer -->
       <svg id="wb-svg" xmlns="http://www.w3.org/2000/svg">
         <defs id="wb-defs">
-          <marker id="wb-arrow-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <filter id="wb-shadow" x="-18%" y="-18%" width="144%" height="150%">
+            <feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0f172a" flood-opacity="0.14" />
+          </filter>
+          <marker id="wb-arrow-classic-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 9.5 5 L 0 8.5 L 2.2 5 z" fill="context-stroke" />
+          </marker>
+          <marker id="wb-arrow-classic-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 9.5 1.5 L 0 5 L 9.5 8.5 L 7.3 5 z" fill="context-stroke" />
+          </marker>
+          <marker id="wb-arrow-block-end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M 0 1.5 L 9.5 5 L 0 8.5 z" fill="context-stroke" />
           </marker>
-          <marker id="wb-arrow-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <marker id="wb-arrow-block-start" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto">
             <path d="M 9.5 1.5 L 0 5 L 9.5 8.5 z" fill="context-stroke" />
+          </marker>
+          <marker id="wb-arrow-open-end" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 1.5 1.5 L 8.5 5 L 1.5 8.5" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </marker>
+          <marker id="wb-arrow-open-start" viewBox="0 0 10 10" refX="1.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+            <path d="M 8.5 1.5 L 1.5 5 L 8.5 8.5" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+          </marker>
+          <marker id="wb-arrow-diamond-end" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M 1 6 L 6 2 L 11 6 L 6 10 z" fill="context-stroke" stroke="context-stroke" stroke-width="1" />
+          </marker>
+          <marker id="wb-arrow-diamond-start" viewBox="0 0 12 12" refX="1" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+            <path d="M 1 6 L 6 2 L 11 6 L 6 10 z" fill="context-stroke" stroke="context-stroke" stroke-width="1" />
+          </marker>
+          <marker id="wb-arrow-diamond-hollow-end" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+            <path d="M 1 6 L 6 2 L 11 6 L 6 10 z" fill="#ffffff" stroke="context-stroke" stroke-width="1.4" />
+          </marker>
+          <marker id="wb-arrow-diamond-hollow-start" viewBox="0 0 12 12" refX="1" refY="6" markerWidth="8" markerHeight="8" orient="auto">
+            <path d="M 1 6 L 6 2 L 11 6 L 6 10 z" fill="#ffffff" stroke="context-stroke" stroke-width="1.4" />
+          </marker>
+          <marker id="wb-arrow-oval-end" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <circle cx="5" cy="5" r="3.4" fill="context-stroke" />
+          </marker>
+          <marker id="wb-arrow-oval-start" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+            <circle cx="5" cy="5" r="3.4" fill="context-stroke" />
           </marker>
         </defs>
         <g id="wb-viewport">
+          <g id="wb-layer-page"></g>
           <g id="wb-layer-items"></g>
+          <g id="wb-layer-guides"></g>
           <g id="wb-layer-overlay"></g>
           <g id="wb-layer-laser"></g>
         </g>
@@ -142,7 +190,7 @@
       <textarea id="wb-inline-editor" class="wb-hidden" spellcheck="false"></textarea>
 
       <!-- Subtle Hint -->
-      <div id="wb-hint">Drag items from left • Double-click canvas to add node • Space+drag to pan • Scroll/Cmd+wheel to zoom</div>
+      <div id="wb-hint">Double-click item to edit text • Enter to start typing • Drag from blue ports to connect • Space+drag to pan</div>
     </main>
   </div>
 

@@ -6,6 +6,7 @@ public enum WorkspaceFileKind
     PlantUML,
     Bpmn,
     Whiteboard,
+    SqlDdl,
     Markdown,
     Swagger,
     TextDocument,
@@ -19,6 +20,7 @@ public enum WorkspaceFileTypeFilter
     PlantUML,
     Bpmn,
     Whiteboard,
+    SqlDdl,
     Markdown,
     Swagger
 }
@@ -32,6 +34,7 @@ public static class WorkspaceFileTypeFilterExtensions
         WorkspaceFileTypeFilter.PlantUML => "PUML",
         WorkspaceFileTypeFilter.Bpmn => "BPMN",
         WorkspaceFileTypeFilter.Whiteboard => "Draw",
+        WorkspaceFileTypeFilter.SqlDdl => "SQL",
         WorkspaceFileTypeFilter.Markdown => "MD",
         WorkspaceFileTypeFilter.Swagger => "API",
         _ => "All"
@@ -44,6 +47,7 @@ public static class WorkspaceFileTypeFilterExtensions
         WorkspaceFileTypeFilter.PlantUML => "PlantUML (.puml)",
         WorkspaceFileTypeFilter.Bpmn => "BPMN 2.0 (.bpmn)",
         WorkspaceFileTypeFilter.Whiteboard => "Whiteboard (.drawio / .topograph)",
+        WorkspaceFileTypeFilter.SqlDdl => "SQL DDL / DBML (.sql / .ddl / .dbml)",
         WorkspaceFileTypeFilter.Markdown => "Markdown (.md)",
         WorkspaceFileTypeFilter.Swagger => "Swagger / OpenAPI",
         _ => "All Files"
@@ -59,6 +63,7 @@ public static class WorkspaceFileTypeFilterExtensions
             WorkspaceFileTypeFilter.PlantUML => node.Kind == WorkspaceFileKind.PlantUML,
             WorkspaceFileTypeFilter.Bpmn => node.Kind == WorkspaceFileKind.Bpmn,
             WorkspaceFileTypeFilter.Whiteboard => node.Kind == WorkspaceFileKind.Whiteboard,
+            WorkspaceFileTypeFilter.SqlDdl => node.Kind == WorkspaceFileKind.SqlDdl,
             WorkspaceFileTypeFilter.Markdown => node.Kind == WorkspaceFileKind.Markdown,
             WorkspaceFileTypeFilter.Swagger => node.Kind == WorkspaceFileKind.Swagger,
             _ => true
@@ -85,10 +90,11 @@ public sealed record FileTreeNode(
     public bool IsPlantUmlFile => Kind == WorkspaceFileKind.PlantUML;
     public bool IsBpmnFile => Kind == WorkspaceFileKind.Bpmn;
     public bool IsWhiteboardFile => Kind == WorkspaceFileKind.Whiteboard;
+    public bool IsSqlDdlFile => Kind == WorkspaceFileKind.SqlDdl;
     public bool IsMarkdownFile => Kind == WorkspaceFileKind.Markdown;
     public bool IsSwaggerFile => Kind == WorkspaceFileKind.Swagger;
-    public bool IsDiagramFile => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard;
-    public bool IsEditableText => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.Markdown or WorkspaceFileKind.Swagger or WorkspaceFileKind.TextDocument;
+    public bool IsDiagramFile => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.SqlDdl;
+    public bool IsEditableText => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.SqlDdl or WorkspaceFileKind.Markdown or WorkspaceFileKind.Swagger or WorkspaceFileKind.TextDocument;
 }
 
 public sealed record WorkspaceScanResult(
@@ -131,6 +137,7 @@ public static class WorkspaceScanner
 
     public static readonly HashSet<string> BpmnExtensions = BpmnSupport.BpmnExtensions;
     public static readonly HashSet<string> WhiteboardExtensions = WhiteboardSupport.Extensions;
+    public static readonly HashSet<string> SqlDdlExtensions = SqlDdlSupport.Extensions;
 
     public static readonly HashSet<string> MarkdownExtensions = BpmnSupport.MarkdownExtensions;
     public static readonly HashSet<string> SwaggerExtensions = BpmnSupport.SwaggerExtensions;
@@ -162,6 +169,7 @@ public static class WorkspaceScanner
         if (PlantUmlExtensions.Contains(ext)) return WorkspaceFileKind.PlantUML;
         if (BpmnExtensions.Contains(ext)) return WorkspaceFileKind.Bpmn;
         if (WhiteboardExtensions.Contains(ext)) return WorkspaceFileKind.Whiteboard;
+        if (SqlDdlExtensions.Contains(ext)) return WorkspaceFileKind.SqlDdl;
         if (MarkdownExtensions.Contains(ext)) return WorkspaceFileKind.Markdown;
         if (SwaggerExtensions.Contains(ext))
         {
@@ -447,7 +455,7 @@ public static class WorkspaceScanner
             {
                 state.TotalFiles++;
                 var kind = ClassifyFile(entry.FullName, false);
-                int leafCount = (kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard) ? 1 : 0;
+                int leafCount = (kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.SqlDdl) ? 1 : 0;
                 pumlCount += leafCount;
                 var fullFilePath = Path.GetFullPath(entry.FullName);
                 var canonicalFilePath = CanonicalPath(fullFilePath);

@@ -29,6 +29,8 @@
                 <MenuItem Header="New _Blank PlantUML Diagram" Click="OnMenuNewBlankClick" />
                 <MenuItem Header="New Blank _BPMN 2.0 Diagram" Click="OnMenuNewBlankBpmnClick" />
                 <MenuItem Header="New Blank _Whiteboard (.drawio)" Click="OnMenuNewBlankWhiteboardClick" />
+                <MenuItem Header="New Blank S_QL DDL Schema (.sql)" Click="OnMenuNewBlankSqlDdlClick" />
+                <MenuItem Header="New Blank _DBML Schema (.dbml)" Click="OnMenuNewBlankDbmlClick" />
                 <MenuItem Header="New Blank _Markdown (.md)" Click="OnMenuNewBlankMarkdownClick" />
                 <MenuItem Header="New File in _Folder…" InputGestureText="Ctrl+Alt+N" Click="OnMenuNewInFolderClick" />
                 <MenuItem Header="_Manage Templates…" InputGestureText="Ctrl+Shift+T" Click="OnMenuManageTemplatesClick" />
@@ -429,6 +431,7 @@
                             <controls:DiagramPreviewControl x:Name="PlantUmlPreview" />
                             <controls:BpmnPreviewControl x:Name="BpmnPreview" Visibility="Collapsed" />
                             <controls:WhiteboardPreviewControl x:Name="WhiteboardPreview" Visibility="Collapsed" />
+                            <controls:SqlDdlPreviewControl x:Name="SqlDdlPreview" Visibility="Collapsed" />
                             <controls:MarkdownPreviewControl x:Name="MarkdownPreview" Visibility="Collapsed" />
                             <controls:SwaggerPreviewControl x:Name="SwaggerPreview" Visibility="Collapsed" />
                             <Grid x:Name="CompareHostGrid" Visibility="Collapsed">

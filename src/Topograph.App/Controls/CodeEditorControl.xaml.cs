@@ -144,7 +144,7 @@ public partial class CodeEditorControl : UserControl
 
     private void OnTextAreaKeyDown(object sender, KeyEventArgs e)
     {
-        if (_documentMode != DiagramDocumentMode.PlantUML) return;
+        if (_documentMode is not (DiagramDocumentMode.PlantUML or DiagramDocumentMode.SqlDdl)) return;
         if (e.Key == Key.Space && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
             e.Handled = true;
@@ -154,8 +154,8 @@ public partial class CodeEditorControl : UserControl
 
     private void OnTextAreaTextEntered(object sender, TextCompositionEventArgs e)
     {
-        if (_documentMode != DiagramDocumentMode.PlantUML) return;
-        if (e.Text is "@" or "!" or " " || char.IsLetterOrDigit(e.Text.FirstOrDefault()))
+        if (_documentMode is not (DiagramDocumentMode.PlantUML or DiagramDocumentMode.SqlDdl)) return;
+        if (e.Text is "@" or "!" or " " or "." || char.IsLetterOrDigit(e.Text.FirstOrDefault()))
         {
             ShowCompletion(forceTrigger: false);
         }
@@ -165,7 +165,9 @@ public partial class CodeEditorControl : UserControl
     {
         var text = Editor.Text;
         int offset = Editor.CaretOffset;
-        var (repStart, repLen, items) = PlantUmlAutocompleteEngine.Complete(text, offset, forceTrigger);
+        var (repStart, repLen, items) = _documentMode == DiagramDocumentMode.SqlDdl
+            ? SqlDdlAutocompleteEngine.Complete(text, offset, forceTrigger)
+            : PlantUmlAutocompleteEngine.Complete(text, offset, forceTrigger);
         if (items.Count == 0)
         {
             CloseCompletion();
@@ -220,6 +222,7 @@ public partial class CodeEditorControl : UserControl
                 _cachedTokens = mode switch
                 {
                     DiagramDocumentMode.Bpmn or DiagramDocumentMode.Whiteboard => XmlSyntaxHighlighter.Tokenize(docText),
+                    DiagramDocumentMode.SqlDdl => SqlDdlSyntaxHighlighter.Tokenize(docText),
                     DiagramDocumentMode.Markdown => MarkdownSyntaxHighlighter.Tokenize(docText),
                     DiagramDocumentMode.Swagger => JsonSyntaxHighlighter.Tokenize(docText),
                     _ => PlantUmlSyntaxHighlighter.Tokenize(docText)
