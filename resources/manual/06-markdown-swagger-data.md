@@ -1,0 +1,31 @@
+# Markdown, Swagger & Structured Data
+
+## Markdown (`.md`, `.markdown`, `.mdown`, `.mkd`)
+
+Topograph renders GitHub-Flavored Markdown offline with local image resolution, relative file links, in-document `#anchor` navigation, Light/Grid/Dark backdrops, and zoom.
+
+### Live Embedded PlantUML Blocks
+
+Any fenced code block tagged `plantuml` or `puml` renders **inline as a vector SVG diagram** using the local PlantUML engine:
+
+- Blocks omitting `@startuml` / `@enduml` are auto-wrapped automatically.
+- Rendered SVGs are **cached by SHA-256 content hash** so typing prose never triggers redundant re-renders.
+- Use the **Code / Diagram** button above each diagram to inspect or toggle its source, or **Copy SVG** to copy the vector markup.
+- If a block has a syntax error, an inline warning banner appears above the raw source without breaking the rest of the document.
+- Press **Reload** to clear the diagram cache and force fresh rendering.
+
+## Swagger / OpenAPI (`*swagger*.json`, `*openapi*.json`, YAML specs)
+
+Offline Swagger UI viewer supporting **OpenAPI 3.1**, **OpenAPI 3.0**, and **Swagger 2.0**:
+
+- Fast native JSON validation and line-numbered syntax errors.
+- Operation filtering, endpoint count telemetry, and native zoom.
+- **Compare Mode**: Compare two OpenAPI specs (or against Git `HEAD`) to detect **BREAKING** vs. **NON-BREAKING** API contract changes.
+
+## JSON, YAML, HTTP & TOML / INI
+
+Supported extensions include `.json`, `.jsonc`, `.json5`, `.jsonl`, `.ndjson`, `.yaml`, `.yml`, `.http`, `.rest`, `.toml`, `.ini`, `.env`, `.conf`, `.cfg`, `.properties`.
+
+- Inspect deeply nested payloads in **Tree** or **Table** views with search and match counts.
+- **Quick Actions** (Inspector `⌘3` or preview toolbar): Pretty-format JSON, minify, sort keys, and convert JSON ↔ YAML.
+- **HTTP Files**: Parse requests, headers, variables, and JSON bodies into clean preview cards for documentation and review.

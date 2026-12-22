@@ -52,7 +52,34 @@
                            FontSize="10.5"
                            Foreground="{DynamicResource TertiaryTextBrush}" />
             </DockPanel>
-            <UniformGrid x:Name="CategoriesGrid" Columns="3" Margin="0,0,0,14" />
+            <UniformGrid x:Name="CategoriesGrid" Columns="3" Margin="0,0,0,18" />
+
+            <!-- Recent Workspaces -->
+            <StackPanel x:Name="RecentWorkspacesSection" Visibility="Collapsed" Margin="0,0,0,18">
+                <DockPanel Margin="0,0,0,8">
+                    <Button DockPanel.Dock="Right"
+                            Style="{StaticResource FlatIconButtonStyle}"
+                            FontSize="11"
+                            Foreground="{DynamicResource TertiaryTextBrush}"
+                            Padding="6,2"
+                            Content="Clear"
+                            Click="OnClearRecentClick" />
+                    <TextBlock Text="RECENT WORKSPACES"
+                               VerticalAlignment="Center"
+                               FontFamily="Cascadia Mono, Consolas"
+                               FontWeight="Bold"
+                               FontSize="10.5"
+                               Foreground="{DynamicResource TertiaryTextBrush}" />
+                </DockPanel>
+                <StackPanel x:Name="RecentWorkspacesPanel" />
+            </StackPanel>
+
+            <!-- Docs & Shortcuts Footer -->
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,6,0,0">
+                <Button Style="{StaticResource FlatIconButtonStyle}" FontSize="11.5" Padding="8,3" Content="📖 Topograph Manual (F1)" Click="OnOpenManualClick" />
+                <TextBlock Text="•" VerticalAlignment="Center" Margin="6,0" Foreground="{DynamicResource HairlineBrush}" />
+                <Button Style="{StaticResource FlatIconButtonStyle}" FontSize="11.5" Padding="8,3" Content="⌨ Keyboard Shortcuts (Ctrl+/)" Click="OnOpenShortcutsClick" />
+            </StackPanel>
         </StackPanel>
     </ScrollViewer>
 </UserControl>

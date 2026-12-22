@@ -860,6 +860,57 @@ internal static class UiSelfTestRunner
 
                 return "Embedded PlantUML SVG in Markdown OK, Editor Find/Replace (Replace+ReplaceAll) OK, Workspace Search (disk+unsaved) OK";
             });
+
+            // 16. Recent Workspaces, Multi-Window Session, In-App Manual & Shortcuts
+            await RunSection("16. Recents, Multi-Window, Manual & Shortcuts", async () =>
+            {
+                // Recent workspaces contains our temp workspace (isolated inside temp settings.json)
+                AssertTrue(vm.RecentWorkspaces.Any(r =>
+                    string.Equals(WorkspaceScanner.CanonicalPath(r.Path), WorkspaceScanner.CanonicalPath(workspaceDir), StringComparison.OrdinalIgnoreCase)),
+                    "RecentWorkspaces did not record opened temp workspace");
+
+                // In-app Manual window + live embedded PlantUML chapter render
+                var manualWin = new ManualWindow(vm, vm.SharedRenderService, "plantuml") { Owner = window };
+                manualWin.Show();
+                var manSw = Stopwatch.StartNew();
+                int manSvgCount = 0;
+                while (manSw.Elapsed < TimeSpan.FromSeconds(25))
+                {
+                    manSvgCount = await manualWin.PreviewControl.InspectEmbeddedPlantUmlCountAsync();
+                    if (manSvgCount >= 1) break;
+                    await PumpDispatcherAsync(120);
+                }
+                AssertTrue(manSvgCount >= 1, $"Expected >=1 embedded PlantUML SVG in Manual 02-plantuml.md, got {manSvgCount}");
+                manualWin.Close();
+                await PumpDispatcherAsync(120);
+
+                // Shortcuts cheat sheet filter
+                var shortcutsWin = new ShortcutsWindow(vm.AppearanceTheme) { Owner = window };
+                shortcutsWin.Show();
+                await PumpDispatcherAsync(80);
+                shortcutsWin.SetFilter("Find");
+                await PumpDispatcherAsync(60);
+                AssertTrue(shortcutsWin.DisplayedShortcutCount >= 3, $"Expected >=3 shortcuts matching 'Find', got {shortcutsWin.DisplayedShortcutCount}");
+                shortcutsWin.Close();
+                await PumpDispatcherAsync(80);
+
+                // Multi-window session sharing PlantUmlRenderService
+                var secondSettings = Path.Combine(tempRoot, "settings-win2.json");
+                var secondVm = new StudioViewModel(secondSettings, templatesPath, vm.SharedRenderService, ownsRenderService: false, restoreLastWorkspace: false);
+                var secondWin = new MainWindow(null, secondVm) { SuppressDirtyClosePrompt = true, SuppressModalDialogs = true };
+                secondWin.Show();
+                await PumpDispatcherAsync(180);
+                AssertTrue(secondWin.IsLoaded, "Second MainWindow did not load");
+                secondWin.Close();
+                await PumpDispatcherAsync(200);
+
+                // Verify shared render service still works after second window closed
+                var postCloseRender = await vm.SharedRenderService.RenderSvgAsync("@startuml\nA -> B : Alive\n@enduml");
+                AssertTrue(postCloseRender.SyntaxError is null && postCloseRender.SvgString.Contains("<svg", StringComparison.OrdinalIgnoreCase),
+                    "Shared PlantUmlRenderService stopped working after closing secondary window");
+
+                return $"Recents ({vm.RecentWorkspaces.Count}), Manual 02-plantuml.md ({manSvgCount} embed SVGs), Shortcuts ({shortcutsWin.DisplayedShortcutCount} 'Find'), Multi-window shared JVM OK";
+            });
         }
         finally
         {

@@ -25,6 +25,7 @@
         <Menu x:Name="MainMenuBar" Grid.Row="0" Background="{DynamicResource ToolbarBgBrush}" Foreground="{DynamicResource PrimaryTextBrush}" Padding="4,2">
             <MenuItem Header="_File">
                 <MenuItem Header="_New Diagram" InputGestureText="Ctrl+N" Click="OnMenuNewClick" />
+                <MenuItem Header="New _Window" InputGestureText="Ctrl+Shift+N" Click="OnMenuNewWindowClick" />
                 <MenuItem x:Name="TemplatesSubmenu" Header="New From _Template" SubmenuOpened="OnTemplatesSubmenuOpened" />
                 <MenuItem Header="New _Blank PlantUML Diagram" Click="OnMenuNewBlankClick" />
                 <MenuItem Header="New Blank _BPMN 2.0 Diagram" Click="OnMenuNewBlankBpmnClick" />
@@ -43,6 +44,8 @@
                 <MenuItem Header="_Open File…" InputGestureText="Ctrl+O" Click="OnMenuOpenFileClick" />
                 <MenuItem x:Name="MenuQuickOpen" Header="_Quick Open…" InputGestureText="Ctrl+P" Click="OnMenuQuickOpenClick" />
                 <MenuItem Header="Open F_older…" InputGestureText="Ctrl+Shift+O" Click="OnMenuOpenFolderClick" />
+                <MenuItem Header="Open Folder in New W_indow…" Click="OnMenuOpenFolderInNewWindowClick" />
+                <MenuItem x:Name="RecentWorkspacesSubmenu" Header="Open _Recent Workspace" SubmenuOpened="OnRecentWorkspacesSubmenuOpened" />
                 <MenuItem x:Name="MenuNewFolder" Header="New Folder…" Click="OnMenuNewFolderClick" />
                 <MenuItem x:Name="MenuCloseFolder" Header="Close Folder" Click="OnMenuCloseFolderClick" />
                 <Separator />
@@ -117,6 +120,9 @@
             </MenuItem>
 
             <MenuItem Header="_Help">
+                <MenuItem Header="Topograph _Manual" InputGestureText="F1" Click="OnMenuManualClick" />
+                <MenuItem Header="_Keyboard Shortcuts" InputGestureText="Ctrl+/" Click="OnMenuShortcutsClick" />
+                <Separator />
                 <MenuItem Header="_About Topograph" Click="OnAboutClick" />
             </MenuItem>
         </Menu>

@@ -10,6 +10,29 @@ public partial class App : Application
 {
     private bool _isSelfTest;
     private readonly List<string> _unhandledErrors = [];
+    private readonly List<MainWindow> _openWindows = [];
+    private readonly Topograph.Core.PlantUmlRenderService _sharedRenderService = new();
+
+    public MainWindow OpenNewWindow(string? initialPath = null, bool restoreLastWorkspace = false)
+    {
+        var vm = new StudioViewModel(
+            sharedRenderService: _sharedRenderService,
+            ownsRenderService: false,
+            restoreLastWorkspace: restoreLastWorkspace);
+        var window = new MainWindow(initialPath, vm);
+        if (_openWindows.Count > 0)
+        {
+            var last = _openWindows[^1];
+            window.WindowStartupLocation = WindowStartupLocation.Manual;
+            window.Left = last.Left + 28;
+            window.Top = last.Top + 28;
+        }
+        _openWindows.Add(window);
+        window.Closed += (_, _) => _openWindows.Remove(window);
+        MainWindow = window;
+        window.Show();
+        return window;
+    }
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -57,13 +80,13 @@ public partial class App : Application
         }
 
         var initialPath = e.Args.Length > 0 ? e.Args[0] : null;
-        var window = new MainWindow(initialPath);
-        MainWindow = window;
-        window.Show();
+        ShutdownMode = ShutdownMode.OnLastWindowClose;
+        OpenNewWindow(initialPath, restoreLastWorkspace: string.IsNullOrEmpty(initialPath));
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _sharedRenderService.TerminateSynchronously();
         Topograph.Core.PlantUmlRenderService.TerminateAllActiveSynchronously();
         base.OnExit(e);
     }

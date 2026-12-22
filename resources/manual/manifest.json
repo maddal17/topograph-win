@@ -1,0 +1,65 @@
+[
+  {
+    "id": "getting-started",
+    "title": "Getting Started & Workspaces",
+    "icon": "folder.fill",
+    "file": "01-getting-started.md",
+    "summary": "Explorer, tabs, multi-window sessions, recent workspaces, themes, and backdrops."
+  },
+  {
+    "id": "plantuml",
+    "title": "PlantUML Diagrams",
+    "icon": "point.3.connected.trianglepath.dotted",
+    "file": "02-plantuml.md",
+    "summary": "Live SVG preview, !include resolution, autocomplete, Visual Parameters Inspector, and Go to Code."
+  },
+  {
+    "id": "bpmn",
+    "title": "BPMN 2.0 Processes",
+    "icon": "rectangle.connected.to.line.below",
+    "file": "03-bpmn.md",
+    "summary": "Two-way visual/XML modeling, validation, CallActivity drill-down, and Token Simulation."
+  },
+  {
+    "id": "whiteboard",
+    "title": "Whiteboard (draw.io)",
+    "icon": "square.on.circle",
+    "file": "04-whiteboard.md",
+    "summary": "Freeform architecture sketches, snap-to-grid, shapes, connectors, and Format Inspector."
+  },
+  {
+    "id": "sql-dbml-pg",
+    "title": "SQL DDL, DBML & PostgreSQL",
+    "icon": "cylinder.split.1x2",
+    "file": "05-sql-dbml-pg.md",
+    "summary": "Visual ER canvas, dialect conversion, Docker PG Console, reverse-engineering, schema diff, and EF Core import."
+  },
+  {
+    "id": "markdown-swagger-data",
+    "title": "Markdown, Swagger & Data",
+    "icon": "doc.richtext",
+    "file": "06-markdown-swagger-data.md",
+    "summary": "Embedded PlantUML in Markdown, offline OpenAPI viewer, and JSON/YAML/HTTP/TOML inspector."
+  },
+  {
+    "id": "search-git-compare",
+    "title": "Search, Git & Compare Mode",
+    "icon": "square.on.square.dashed",
+    "file": "07-search-git-compare.md",
+    "summary": "Find & Replace, Workspace Search, Source Control, and structural diff across 5 formats."
+  },
+  {
+    "id": "command-palette-linting-cli",
+    "title": "Command Palette, Lint & CLI",
+    "icon": "terminal",
+    "file": "08-command-palette-linting-cli.md",
+    "summary": "Command Palette, .topograph.json design-code rules, High-DPI exports, and headless CLI."
+  },
+  {
+    "id": "shortcuts-troubleshooting",
+    "title": "Shortcuts & Troubleshooting",
+    "icon": "keyboard",
+    "file": "09-shortcuts-troubleshooting.md",
+    "summary": "Full keyboard shortcut reference, dependencies, and common fixes."
+  }
+]

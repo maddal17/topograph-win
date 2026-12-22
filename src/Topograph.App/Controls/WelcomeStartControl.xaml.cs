@@ -59,7 +59,8 @@ public partial class WelcomeStartControl : UserControl
         {
             if (e.PropertyName is nameof(StudioViewModel.WorkspaceFolderPath)
                 or nameof(StudioViewModel.HasActiveDocument)
-                or nameof(StudioViewModel.AppearanceTheme))
+                or nameof(StudioViewModel.AppearanceTheme)
+                or nameof(StudioViewModel.RecentWorkspaces))
             {
                 RunOnUi(RefreshUI);
             }
@@ -95,6 +96,64 @@ public partial class WelcomeStartControl : UserControl
 
         BuildActionCards(hasFolder);
         BuildCategoryCards();
+        BuildRecentWorkspaces();
+    }
+
+    private void BuildRecentWorkspaces()
+    {
+        if (_vm is null) return;
+        RecentWorkspacesPanel.Children.Clear();
+        var recents = _vm.RecentWorkspaces.Take(6).ToList();
+        RecentWorkspacesSection.Visibility = recents.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var entry in recents)
+        {
+            var rowBorder = new Border
+            {
+                CornerRadius = new CornerRadius(4),
+                BorderThickness = new Thickness(1),
+                Margin = new Thickness(0, 0, 0, 6),
+                Padding = new Thickness(10, 6, 8, 6)
+            };
+            rowBorder.SetResourceReference(Border.BackgroundProperty, "CardBgBrush");
+            rowBorder.SetResourceReference(Border.BorderBrushProperty, "HairlineBrush");
+
+            var dock = new DockPanel();
+            var newWinBtn = new Button
+            {
+                Content = "↗ New Window",
+                FontSize = 10.5,
+                Padding = new Thickness(7, 2, 7, 2),
+                Margin = new Thickness(8, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = Cursors.Hand
+            };
+            newWinBtn.SetResourceReference(StyleProperty, "FlatIconButtonStyle");
+            var captured = entry.Path;
+            newWinBtn.Click += (_, _) => _vm.RequestOpenFolderInNewWindow(captured);
+            DockPanel.SetDock(newWinBtn, Dock.Right);
+            dock.Children.Add(newWinBtn);
+
+            var openBtn = new Button
+            {
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(2),
+                Cursor = Cursors.Hand
+            };
+            openBtn.SetResourceReference(StyleProperty, "FlatIconButtonStyle");
+            var stack = new StackPanel();
+            var nameTb = new TextBlock { Text = entry.Name, FontSize = 12, FontWeight = FontWeights.SemiBold };
+            nameTb.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryTextBrush");
+            var pathTb = new TextBlock { Text = entry.Path, FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"), FontSize = 10, TextTrimming = TextTrimming.CharacterEllipsis };
+            pathTb.SetResourceReference(TextBlock.ForegroundProperty, "TertiaryTextBrush");
+            stack.Children.Add(nameTb);
+            stack.Children.Add(pathTb);
+            openBtn.Content = stack;
+            openBtn.Click += (_, _) => _vm.OpenFolder(captured);
+            dock.Children.Add(openBtn);
+
+            rowBorder.Child = dock;
+            RecentWorkspacesPanel.Children.Add(rowBorder);
+        }
     }
 
     private void BuildActionCards(bool hasFolder)
@@ -380,4 +439,7 @@ public partial class WelcomeStartControl : UserControl
     }
 
     private void OnManageTemplatesClick(object sender, RoutedEventArgs e) => _vm?.OpenTemplateManager();
+    private void OnClearRecentClick(object sender, RoutedEventArgs e) => _vm?.ClearRecentWorkspaces();
+    private void OnOpenManualClick(object sender, RoutedEventArgs e) => _vm?.RequestOpenManual(null);
+    private void OnOpenShortcutsClick(object sender, RoutedEventArgs e) => _vm?.RequestOpenShortcuts();
 }

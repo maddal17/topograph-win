@@ -110,6 +110,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         public bool? SwaggerInspectorVisible { get; set; }
         public double? SqlConsoleSplitRatio { get; set; }
         public PgDockerConfig? PgDockerConfig { get; set; }
+        public List<RecentWorkspaceEntry> RecentWorkspaces { get; set; } = [];
         public double? SidebarWidth { get; set; }
         public double? InspectorWidth { get; set; }
         public double? TextSplitRatio { get; set; }
@@ -126,9 +127,15 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     private static readonly JsonSerializerOptions SettingsJsonOptions = new() { WriteIndented = true };
 
     private readonly string _settingsPath;
-    private readonly PlantUmlRenderService _renderService = new();
+    private readonly PlantUmlRenderService _renderService;
+    private readonly bool _ownsRenderService;
     private readonly TemplateStore _templateStore;
     private readonly Dictionary<string, UnsavedFileBuffer> _unsavedBuffers = new(StringComparer.OrdinalIgnoreCase);
+    private List<RecentWorkspaceEntry> _recentWorkspaces = [];
+
+    public static event Action<string, IReadOnlyList<RecentWorkspaceEntry>>? RecentWorkspacesUpdated;
+    public PlantUmlRenderService SharedRenderService => _renderService;
+    public IReadOnlyList<RecentWorkspaceEntry> RecentWorkspaces => _recentWorkspaces;
 
     private bool _isSyncingFromEditor;
     private bool _isSyncingFromInspector;
@@ -258,6 +265,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     public event Action<string?>? OpenTemplateManagerRequested;
     public event Action? OpenQuickOpenRequested;
     public event Action? OpenSettingsRequested;
+    public event Action? OpenNewWindowRequested;
+    public event Action<string?>? OpenFolderInNewWindowRequested;
+    public event Action<string?>? OpenManualRequested;
+    public event Action? OpenShortcutsRequested;
     public event Action<byte[]>? CopyImageToClipboardRequested;
     public event Action<StudioAppearanceTheme>? ThemeChanged;
     public event Action<string, string>? ErrorAlertRequested;
@@ -266,8 +277,15 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     public event Func<string, string, string?>? PromptTextRequested;
     public event Action? OpenEditorsChanged;
 
-    public StudioViewModel(string? settingsPathOverride = null, string? templatesPathOverride = null)
+    public StudioViewModel(
+        string? settingsPathOverride = null,
+        string? templatesPathOverride = null,
+        PlantUmlRenderService? sharedRenderService = null,
+        bool ownsRenderService = true,
+        bool restoreLastWorkspace = true)
     {
+        _renderService = sharedRenderService ?? new PlantUmlRenderService();
+        _ownsRenderService = sharedRenderService is null || ownsRenderService;
         if (!string.IsNullOrWhiteSpace(settingsPathOverride))
         {
             _settingsPath = settingsPathOverride;
@@ -298,9 +316,12 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         _currentSavedBaseline = null;
         _params = new DiagramParameters();
 
+        _recentWorkspaces = RecentWorkspacesHelper.Normalize(settings.RecentWorkspaces, pruneMissing: true);
+        RecentWorkspacesUpdated += OnExternalRecentWorkspacesUpdated;
+
         RebuildBreadcrumbs();
 
-        if (!string.IsNullOrEmpty(settings.LastWorkspaceFolderPath) && Directory.Exists(settings.LastWorkspaceFolderPath))
+        if (restoreLastWorkspace && !string.IsNullOrEmpty(settings.LastWorkspaceFolderPath) && Directory.Exists(settings.LastWorkspaceFolderPath))
         {
             foreach (var p in settings.LastExpandedFolderPaths)
             {
@@ -1203,10 +1224,13 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(WindowTitle));
 
         StartWatchingFolder(fullPath);
+        _recentWorkspaces = RecentWorkspacesHelper.Record(_recentWorkspaces, fullPath);
+        OnPropertyChanged(nameof(RecentWorkspaces));
         RebuildVisibleTree();
         RebuildBreadcrumbs();
         RefreshGitStatus();
         SaveSettings();
+        RecentWorkspacesUpdated?.Invoke(_settingsPath, _recentWorkspaces);
 
         if (autoSelectFirstDiagramIfCleanUntitled && _currentFilePath is null && !_isDirty)
         {
@@ -2721,8 +2745,37 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         }, token);
     }
 
+    private void OnExternalRecentWorkspacesUpdated(string settingsPath, IReadOnlyList<RecentWorkspaceEntry> updated)
+    {
+        if (!string.Equals(settingsPath, _settingsPath, StringComparison.OrdinalIgnoreCase)) return;
+        _recentWorkspaces = [.. updated];
+        OnPropertyChanged(nameof(RecentWorkspaces));
+    }
+
+    public void ClearRecentWorkspaces()
+    {
+        _recentWorkspaces = [];
+        OnPropertyChanged(nameof(RecentWorkspaces));
+        SaveSettings();
+        RecentWorkspacesUpdated?.Invoke(_settingsPath, _recentWorkspaces);
+    }
+
+    public void RemoveRecentWorkspace(string path)
+    {
+        _recentWorkspaces = RecentWorkspacesHelper.Remove(_recentWorkspaces, path);
+        OnPropertyChanged(nameof(RecentWorkspaces));
+        SaveSettings();
+        RecentWorkspacesUpdated?.Invoke(_settingsPath, _recentWorkspaces);
+    }
+
+    public void RequestNewWindow() => OpenNewWindowRequested?.Invoke();
+    public void RequestOpenFolderInNewWindow(string? folderPath = null) => OpenFolderInNewWindowRequested?.Invoke(folderPath);
+    public void RequestOpenManual(string? chapterId = null) => OpenManualRequested?.Invoke(chapterId);
+    public void RequestOpenShortcuts() => OpenShortcutsRequested?.Invoke();
+
     public async ValueTask DisposeAsync()
     {
+        RecentWorkspacesUpdated -= OnExternalRecentWorkspacesUpdated;
         _compareCts?.Cancel();
         _gitRefreshCts?.Cancel();
         _gitFileHistoryCts?.Cancel();
@@ -2731,10 +2784,15 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         _whiteboardImportCts?.Cancel();
         _sqlDdlImportCts?.Cancel();
         _webPreviewCts?.Cancel();
+        _workspaceSearchCts?.Cancel();
+        _markdownEmbedCts?.Cancel();
         _statusClearCts?.Cancel();
         _watchRefreshCts?.Cancel();
         StopWatchingFolder();
-        await _renderService.DisposeAsync();
+        if (_ownsRenderService)
+        {
+            await _renderService.DisposeAsync();
+        }
     }
 
     // MARK: - Private Sync & Rendering
@@ -3597,6 +3655,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 SwaggerInspectorVisible = _swaggerSessionInspectorVisible,
                 SqlConsoleSplitRatio = _sqlConsoleSplitRatio,
                 PgDockerConfig = _pgDockerConfig,
+                RecentWorkspaces = _recentWorkspaces,
                 SidebarWidth = _sidebarWidth,
                 InspectorWidth = _inspectorWidth,
                 TextSplitRatio = _textSplitRatio,

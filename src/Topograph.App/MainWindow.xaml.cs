@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private bool _isSyncingUi;
     private bool _isDisposing;
     private bool _hasDisposed;
+    private ManualWindow? _manualWindow;
 
     internal StudioViewModel ViewModel => _vm;
     internal bool SuppressDirtyClosePrompt { get; set; }
@@ -175,6 +176,24 @@ public partial class MainWindow : Window
         _vm.OpenTemplateManagerRequested += id => RunOnUi(() => new TemplateManagerWindow(_vm, id) { Owner = this }.ShowDialog());
         _vm.OpenQuickOpenRequested += () => RunOnUi(() => new QuickOpenWindow(_vm) { Owner = this }.ShowDialog());
         _vm.OpenSettingsRequested += () => RunOnUi(() => new SettingsWindow(_vm) { Owner = this }.ShowDialog());
+        _vm.OpenNewWindowRequested += () => RunOnUi(() => (Application.Current as App)?.OpenNewWindow());
+        _vm.OpenFolderInNewWindowRequested += path => RunOnUi(() =>
+        {
+            var app = Application.Current as App;
+            if (app is null) return;
+            if (!string.IsNullOrEmpty(path) && Directory.Exists(path))
+            {
+                app.OpenNewWindow(path);
+            }
+            else
+            {
+                var dlg = new OpenFolderDialog { Title = "Open Folder in New Window" };
+                if (dlg.ShowDialog() == true && !string.IsNullOrEmpty(dlg.FolderName))
+                    app.OpenNewWindow(dlg.FolderName);
+            }
+        });
+        _vm.OpenManualRequested += chapterId => RunOnUi(() => OpenManual(chapterId));
+        _vm.OpenShortcutsRequested += () => RunOnUi(() => new ShortcutsWindow(_vm.AppearanceTheme) { Owner = this }.ShowDialog());
         _vm.OpenCompareSnapshotRequested += () => RunOnUi(() => new CompareSnapshotWindow(_vm) { Owner = this }.ShowDialog());
         _vm.ThemeChanged += theme => RunOnUi(() => ApplyTheme(theme));
 
@@ -308,6 +327,9 @@ public partial class MainWindow : Window
         }
 
         AddShortcut(Key.N, ModifierKeys.Control, () => _vm.NewDocument());
+        AddShortcut(Key.N, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.RequestNewWindow());
+        AddShortcut(Key.F1, ModifierKeys.None, () => _vm.RequestOpenManual(null));
+        AddShortcut(Key.OemQuestion, ModifierKeys.Control, () => _vm.RequestOpenShortcuts());
         AddShortcut(Key.N, ModifierKeys.Control | ModifierKeys.Alt, () => _vm.CreateNewDiagramInFolder());
         AddShortcut(Key.T, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.OpenTemplateManager());
         AddShortcut(Key.O, ModifierKeys.Control, () => _vm.OpenDocumentPanel());
@@ -1203,6 +1225,45 @@ public partial class MainWindow : Window
     }
 
     private void OnMenuNewClick(object sender, RoutedEventArgs e) => _vm.NewDocument();
+    private void OnMenuNewWindowClick(object sender, RoutedEventArgs e) => _vm.RequestNewWindow();
+    private void OnMenuOpenFolderInNewWindowClick(object sender, RoutedEventArgs e) => _vm.RequestOpenFolderInNewWindow(null);
+    private void OnMenuManualClick(object sender, RoutedEventArgs e) => _vm.RequestOpenManual(null);
+    private void OnMenuShortcutsClick(object sender, RoutedEventArgs e) => _vm.RequestOpenShortcuts();
+
+    private void OpenManual(string? chapterId)
+    {
+        if (_manualWindow is { IsLoaded: true })
+        {
+            if (!string.IsNullOrEmpty(chapterId)) _manualWindow.SelectChapter(chapterId);
+            _manualWindow.Activate();
+            return;
+        }
+        _manualWindow = new ManualWindow(_vm, _vm.SharedRenderService, chapterId) { Owner = this };
+        _manualWindow.Closed += (_, _) => _manualWindow = null;
+        _manualWindow.Show();
+    }
+
+    private void OnRecentWorkspacesSubmenuOpened(object sender, RoutedEventArgs e)
+    {
+        RecentWorkspacesSubmenu.Items.Clear();
+        var recents = _vm.RecentWorkspaces;
+        if (recents.Count == 0)
+        {
+            RecentWorkspacesSubmenu.Items.Add(new MenuItem { Header = "(No recent workspaces)", IsEnabled = false });
+            return;
+        }
+        foreach (var entry in recents)
+        {
+            var captured = entry.Path;
+            var mi = new MenuItem { Header = $"{entry.Name}  —  {entry.Path}" };
+            mi.Click += (_, _) => _vm.OpenFolder(captured);
+            RecentWorkspacesSubmenu.Items.Add(mi);
+        }
+        RecentWorkspacesSubmenu.Items.Add(new Separator());
+        var clearItem = new MenuItem { Header = "Clear Recent Workspaces" };
+        clearItem.Click += (_, _) => _vm.ClearRecentWorkspaces();
+        RecentWorkspacesSubmenu.Items.Add(clearItem);
+    }
     private void OnMenuNewBlankClick(object sender, RoutedEventArgs e) => _vm.CreateBlankDiagram();
     private void OnMenuNewBlankBpmnClick(object sender, RoutedEventArgs e) => _vm.CreateBlankBpmnDiagram();
     private void OnMenuNewBlankWhiteboardClick(object sender, RoutedEventArgs e) => _vm.CreateBlankWhiteboardDiagram();
