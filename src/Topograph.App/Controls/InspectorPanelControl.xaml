@@ -397,5 +397,6 @@
                 </StackPanel>
             </ScrollViewer>
         </Grid>
+        <controls:MarkdownOutlineInspectorControl x:Name="MarkdownOutlineInspector" Visibility="Collapsed" />
     </Grid>
 </UserControl>

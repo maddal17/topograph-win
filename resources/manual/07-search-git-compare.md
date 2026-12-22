@@ -40,4 +40,4 @@ Topograph supports **5 formats** in Compare Mode:
 | **OpenAPI / Swagger** | API Contract Diff | Flags **BREAKING** vs. **NON-BREAKING** endpoints, params, responses, and schemas |
 | **JSON / YAML / TOML** | Structural Data Diff | JSONPath diff entries with formatted before → after values |
 
-Compare sources: **Another File** (`⇧⌘D`), **Git HEAD** (`⌥⌘D`), **Saved Version on Disk**, **Pasted Code**, **Live Snapshot**, or **Live PostgreSQL Database** (for SQL/DBML).
+Compare sources: **Another File** (`⌥⇧⌘D`), **Git HEAD** (`⌥⌘D`), **Saved Version on Disk**, **Pasted Code**, **Live Snapshot**, or **Live PostgreSQL Database** (for SQL/DBML).

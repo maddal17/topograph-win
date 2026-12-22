@@ -1064,6 +1064,80 @@ internal static class UiSelfTestRunner
                 vm.SaveDocument();
                 return $"MD bold wrap/unwrap + PlantUML block OK, CommandPalette ({lintCmds} 'Lint'), LintDiagnostics ({vm.WorkspaceLintReport.ErrorCount} err) OK";
             });
+
+            // 19. Editor Ergonomics, Markdown Outline Inspector & PDF/HTML Export
+            await RunSection("19. Editor Ergonomics, MD Outline & PDF/HTML Export", async () =>
+            {
+                // 1) Format-aware CompareSnapshotWindow in SQL mode
+                var sqlSnapPath = Path.Combine(workspaceDir, "schema.sql");
+                if (!File.Exists(sqlSnapPath))
+                    File.WriteAllText(sqlSnapPath, "CREATE TABLE t (id int PRIMARY KEY);\n", Encoding.UTF8);
+                vm.OpenFile(sqlSnapPath);
+                await PumpDispatcherAsync(80);
+                var snapWin = new CompareSnapshotWindow(vm) { Owner = window };
+                snapWin.Show();
+                await PumpDispatcherAsync(60);
+                snapWin.SetSourceForTest("CREATE TABLE t (id int PRIMARY KEY, note text);");
+                await PumpDispatcherAsync(40);
+                AssertTrue(snapWin.CanStartForTest, "CompareSnapshotWindow must allow pasting SQL in SqlDdl mode");
+                snapWin.Close();
+                await PumpDispatcherAsync(60);
+
+                // 2) Markdown Outline Inspector + Embedded PlantUML + Smart Editor Utilities
+                var outMdPath = Path.Combine(workspaceDir, "outline-export.md");
+                const string outMd = "# Overview\n\nSome architecture notes.\n\n## Details\n\n```plantuml\n@startuml\nA -> B : Export\n@enduml\n```\n";
+                File.WriteAllText(outMdPath, outMd, Encoding.UTF8);
+                vm.OpenFile(outMdPath);
+                await PumpDispatcherAsync(180);
+                var outlineCtrl = window.InspectorPanel.MarkdownOutlineInspectorPanel;
+                AssertTrue(outlineCtrl.Visibility == Visibility.Visible, "MarkdownOutlineInspector should be visible for Markdown files");
+                AssertTrue(outlineCtrl.HeadingCount >= 2, $"Expected >=2 headings in outline, got {outlineCtrl.HeadingCount}");
+                AssertTrue(outlineCtrl.DiagramBlockCount >= 1, $"Expected >=1 embedded diagram in outline, got {outlineCtrl.DiagramBlockCount}");
+
+                // Wait for Markdown WebView2 to finish rendering before HTML/PDF export
+                var mdExpSw = Stopwatch.StartNew();
+                int mdSvgCount = 0;
+                while (mdExpSw.Elapsed < TimeSpan.FromSeconds(20))
+                {
+                    mdSvgCount = await window.MarkdownPreviewControl.InspectEmbeddedPlantUmlCountAsync();
+                    if (mdSvgCount >= 1) break;
+                    await PumpDispatcherAsync(150);
+                }
+
+                // 3) Standalone HTML Export
+                var html = await window.MarkdownPreviewControl.BuildStandaloneHtmlAsync("Overview Export");
+                AssertTrue(html.Contains("<!DOCTYPE html>", StringComparison.OrdinalIgnoreCase), "Exported HTML missing DOCTYPE");
+                AssertTrue(html.Contains("Overview", StringComparison.Ordinal), "Exported HTML missing document heading");
+
+                // 4) PDF Export via CoreWebView2.PrintToPdfAsync
+                var tempPdf = Path.Combine(tempRoot, "outline-export.pdf");
+                bool pdfOk = await window.MarkdownPreviewControl.ExportPdfAsync(tempPdf);
+                AssertTrue(pdfOk && File.Exists(tempPdf), "ExportPdfAsync did not produce PDF file");
+                var pdfHeader = File.ReadAllBytes(tempPdf);
+                AssertTrue(pdfHeader.Length > 100 && Encoding.ASCII.GetString(pdfHeader, 0, 5) == "%PDF-", "Exported PDF missing %PDF- header");
+
+                // 5) Live Editor Ergonomics (DuplicateLine, ToggleComment, MoveDown, MoveUp, Indent, Dedent)
+                window.CodeEditorPanel.ApplyEditorUtility(EditorTextUtilityAction.DuplicateLine);
+                await PumpDispatcherAsync(50);
+                window.CodeEditorPanel.ApplyEditorUtility(EditorTextUtilityAction.ToggleComment);
+                await PumpDispatcherAsync(50);
+                window.CodeEditorPanel.ApplyEditorUtility(EditorTextUtilityAction.MoveLineDown);
+                await PumpDispatcherAsync(50);
+                window.CodeEditorPanel.ApplyEditorUtility(EditorTextUtilityAction.MoveLineUp);
+                await PumpDispatcherAsync(50);
+                window.CodeEditorPanel.ApplyEditorUtility(EditorTextUtilityAction.Indent);
+                await PumpDispatcherAsync(50);
+                window.CodeEditorPanel.ApplyEditorUtility(EditorTextUtilityAction.Dedent);
+                await PumpDispatcherAsync(50);
+
+                // 6) Close active tab cleanly
+                int beforeTabs = vm.OpenEditorsList.Count;
+                vm.CloseActiveTab();
+                await PumpDispatcherAsync(80);
+                AssertTrue(vm.OpenEditorsList.Count < beforeTabs || !vm.HasActiveDocument, "CloseActiveTab did not close active tab");
+
+                return $"CompareSnapshot SQL OK, MD Outline ({outlineCtrl.HeadingCount}h/{outlineCtrl.DiagramBlockCount}d), HTML ({html.Length}B) + PDF ({pdfHeader.Length}B) OK, Editor utilities & Ctrl+W CloseTab OK";
+            });
         }
         finally
         {

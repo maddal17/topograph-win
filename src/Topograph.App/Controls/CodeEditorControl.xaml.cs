@@ -145,9 +145,37 @@ public partial class CodeEditorControl : UserControl
     public void ApplyMarkdownFormat(MarkdownFormatAction action)
     {
         if (Editor.Document is null) return;
-        var res = MarkdownFormatter.ComputeEdit(action, Editor.Document.Text, Editor.SelectionStart, Editor.SelectionLength);
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (Editor.Document is null) return;
+            var res = MarkdownFormatter.ComputeEdit(action, Editor.Document.Text, Editor.SelectionStart, Editor.SelectionLength);
+            Editor.Document.Replace(res.ReplacementStart, res.ReplacementLength, res.ReplacementText);
+            Editor.Select(res.NewSelectionStart, res.NewSelectionLength);
+            var loc = Editor.Document.GetLocation(Math.Clamp(res.NewSelectionStart, 0, Editor.Document.TextLength));
+            Editor.ScrollToLine(loc.Line);
+            Editor.Focus();
+        });
+    }
+
+    public void ApplyEditorUtility(EditorTextUtilityAction action)
+    {
+        if (Editor.Document is null) return;
+        var text = Editor.Document.Text;
+        int selStart = Editor.SelectionStart;
+        int selLen = Editor.SelectionLength;
+        EditorTextEditResult? res = action switch
+        {
+            EditorTextUtilityAction.Indent => EditorTextUtilities.IndentSelection(text, selStart, selLen),
+            EditorTextUtilityAction.Dedent => EditorTextUtilities.DedentSelection(text, selStart, selLen),
+            EditorTextUtilityAction.ToggleComment => EditorTextUtilities.ToggleLineComment(text, selStart, selLen, _documentMode, _jsonDataFlavor),
+            EditorTextUtilityAction.DuplicateLine => EditorTextUtilities.DuplicateLineOrSelection(text, selStart, selLen),
+            EditorTextUtilityAction.MoveLineUp => EditorTextUtilities.MoveLines(text, selStart, selLen, EditorLineMoveDirection.Up),
+            EditorTextUtilityAction.MoveLineDown => EditorTextUtilities.MoveLines(text, selStart, selLen, EditorLineMoveDirection.Down),
+            _ => null
+        };
+        if (res is null) return;
         Editor.Document.Replace(res.ReplacementStart, res.ReplacementLength, res.ReplacementText);
-        Editor.Select(res.NewSelectionStart, res.NewSelectionLength);
+        Editor.Select(Math.Clamp(res.NewSelectionStart, 0, Editor.Document.TextLength), Math.Clamp(res.NewSelectionLength, 0, Math.Max(0, Editor.Document.TextLength - Math.Clamp(res.NewSelectionStart, 0, Editor.Document.TextLength))));
         var loc = Editor.Document.GetLocation(Math.Clamp(res.NewSelectionStart, 0, Editor.Document.TextLength));
         Editor.ScrollToLine(loc.Line);
         Editor.Focus();
@@ -426,19 +454,63 @@ public partial class CodeEditorControl : UserControl
 
     private void OnTextAreaKeyDown(object sender, KeyEventArgs e)
     {
+        var mods = Keyboard.Modifiers;
+        var effectiveKey = e.Key == Key.System ? e.SystemKey : e.Key;
+
+        // Alt+Up / Alt+Down move lines up/down
+        if ((mods & ModifierKeys.Alt) == ModifierKeys.Alt && (mods & ModifierKeys.Control) == 0)
+        {
+            if (effectiveKey == Key.Up) { e.Handled = true; ApplyEditorUtility(EditorTextUtilityAction.MoveLineUp); return; }
+            if (effectiveKey == Key.Down) { e.Handled = true; ApplyEditorUtility(EditorTextUtilityAction.MoveLineDown); return; }
+        }
+
+        // Multi-line Tab / Shift+Tab indent/dedent
+        if (e.Key == Key.Tab && (mods & ModifierKeys.Control) == 0)
+        {
+            if ((mods & ModifierKeys.Shift) == ModifierKeys.Shift)
+            {
+                e.Handled = true;
+                ApplyEditorUtility(EditorTextUtilityAction.Dedent);
+                return;
+            }
+            if (Editor.SelectionLength > 0 && Editor.SelectedText.Contains('\n'))
+            {
+                e.Handled = true;
+                ApplyEditorUtility(EditorTextUtilityAction.Indent);
+                return;
+            }
+        }
+
+        // Markdown smart list continuation
+        if (_documentMode == DiagramDocumentMode.Markdown
+            && e.Key is Key.Enter or Key.Return
+            && mods == ModifierKeys.None
+            && Editor.Document is not null)
+        {
+            var smart = EditorTextUtilities.MarkdownSmartNewline(Editor.Document.Text, Editor.SelectionStart, Editor.SelectionLength);
+            if (smart is not null)
+            {
+                e.Handled = true;
+                Editor.Document.Replace(smart.ReplacementStart, smart.ReplacementLength, smart.ReplacementText);
+                Editor.Select(smart.NewSelectionStart, smart.NewSelectionLength);
+                Editor.ScrollToLine(Editor.Document.GetLocation(Math.Clamp(smart.NewSelectionStart, 0, Editor.Document.TextLength)).Line);
+                return;
+            }
+        }
+
         if (_documentMode == DiagramDocumentMode.SqlDdl
             && e.Key is Key.Enter or Key.Return
-            && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+            && (mods & ModifierKeys.Control) == ModifierKeys.Control)
         {
             e.Handled = true;
-            if ((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
+            if ((mods & ModifierKeys.Shift) == ModifierKeys.Shift)
                 RunScriptShortcutRequested?.Invoke();
             else
                 RunStatementShortcutRequested?.Invoke();
             return;
         }
         if (_documentMode is not (DiagramDocumentMode.PlantUML or DiagramDocumentMode.SqlDdl)) return;
-        if (e.Key == Key.Space && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        if (e.Key == Key.Space && (mods & ModifierKeys.Control) == ModifierKeys.Control)
         {
             e.Handled = true;
             ShowCompletion(forceTrigger: true);

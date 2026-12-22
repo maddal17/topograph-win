@@ -14,7 +14,7 @@ public partial class CompareSnapshotWindow : Window
     {
         _vm = vm;
         InitializeComponent();
-        SubtitleText.Text = $"Base (A) will be overlaid against your active {(_vm.DocumentMode == DiagramDocumentMode.Bpmn ? "BPMN 2.0" : "PlantUML")} diagram as Target (B).";
+        SubtitleText.Text = $"Base (A) will be compared against your active {_vm.DocumentMode.DisplayName()} document as Target (B).";
         Loaded += OnLoaded;
     }
 
@@ -26,7 +26,8 @@ public partial class CompareSnapshotWindow : Window
             if (Clipboard.ContainsText())
             {
                 var clip = Clipboard.GetText();
-                if (!string.IsNullOrWhiteSpace(clip) && BpmnSupport.DetectMode(null, clip) == _vm.DocumentMode)
+                if (!string.IsNullOrWhiteSpace(clip)
+                    && (_vm.DocumentMode.IsStructuredCompareMode() || BpmnSupport.DetectMode(null, clip) == _vm.DocumentMode))
                 {
                     SourceBox.Text = clip;
                 }
@@ -65,27 +66,41 @@ public partial class CompareSnapshotWindow : Window
         var text = SourceBox.Text ?? string.Empty;
         var trimmed = text.Trim();
         string? err = null;
+        string? warn = null;
         if (trimmed.Length == 0)
         {
-            err = $"Paste or type a {(_vm.DocumentMode == DiagramDocumentMode.Bpmn ? "BPMN 2.0 XML" : "PlantUML")} diagram to use as Base (A).";
+            err = $"Paste or type a {_vm.DocumentMode.DisplayName()} snippet to use as Base (A).";
         }
-        else
+        else if (!_vm.DocumentMode.IsStructuredCompareMode())
         {
             var detected = BpmnSupport.DetectMode(null, trimmed);
             if (detected != _vm.DocumentMode)
             {
-                err = $"Format mismatch: active diagram is {_vm.DocumentMode}, pasted snippet looks like {detected}.";
+                err = $"Format mismatch: active diagram is {_vm.DocumentMode.DisplayName()}, pasted snippet looks like {detected.DisplayName()}.";
             }
             else if (_vm.DocumentMode == DiagramDocumentMode.Bpmn && BpmnXmlValidator.Validate(text) is { } xmlErr)
             {
                 err = $"BPMN XML error at line {xmlErr.Line}: {xmlErr.Message}";
             }
         }
+        else if (_vm.DocumentMode == DiagramDocumentMode.Swagger && SwaggerValidator.Validate(text) is { } swErr)
+        {
+            warn = $"Note: Base spec reported warning (line {swErr.Line}): {swErr.Message}";
+        }
+        else if (_vm.DocumentMode == DiagramDocumentMode.JsonData)
+        {
+            var flavor = JsonDataSupport.DetectFlavor(null, text);
+            if (flavor == StructuredDataFlavor.Json && JsonDataValidator.Validate(text, null, flavor) is { } jErr)
+                warn = $"Note: Base JSON syntax issue (line {jErr.Line}): {jErr.Message}";
+        }
 
-        ValidationText.Text = err ?? string.Empty;
-        ValidationText.Visibility = err is null ? Visibility.Collapsed : Visibility.Visible;
+        ValidationText.Text = err ?? warn ?? string.Empty;
+        ValidationText.Visibility = (err is null && warn is null) ? Visibility.Collapsed : Visibility.Visible;
         StartButton.IsEnabled = err is null;
     }
+
+    internal void SetSourceForTest(string source) => SourceBox.Text = source;
+    internal bool CanStartForTest => StartButton.IsEnabled;
 
     private void OnStartClick(object sender, RoutedEventArgs e)
     {

@@ -16,10 +16,13 @@ public partial class InspectorPanelControl : UserControl
         InitializeComponent();
     }
 
+    internal MarkdownOutlineInspectorControl MarkdownOutlineInspectorPanel => MarkdownOutlineInspector;
+
     public void Bind(StudioViewModel viewModel)
     {
         _vm = viewModel;
         SqlDdlInspector.Bind(viewModel);
+        MarkdownOutlineInspector.Bind(viewModel);
         _vm.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(StudioViewModel.DocumentMode)
@@ -66,6 +69,7 @@ public partial class InspectorPanelControl : UserControl
     private void RefreshUI()
     {
         if (_vm is null) return;
+        MarkdownOutlineInspector.Visibility = Visibility.Collapsed;
         if (_vm.IsCompareModeActive)
         {
             PlantUmlInspectorGrid.Visibility = Visibility.Collapsed;
@@ -89,7 +93,17 @@ public partial class InspectorPanelControl : UserControl
             return;
         }
         SqlDdlInspector.Visibility = Visibility.Collapsed;
-        if (_vm.DocumentMode is DiagramDocumentMode.Markdown or DiagramDocumentMode.Swagger or DiagramDocumentMode.JsonData)
+        if (_vm.DocumentMode == DiagramDocumentMode.Markdown)
+        {
+            PlantUmlInspectorGrid.Visibility = Visibility.Collapsed;
+            BpmnInspectorGrid.Visibility = Visibility.Collapsed;
+            WhiteboardInspectorGrid.Visibility = Visibility.Collapsed;
+            WebDocInspectorGrid.Visibility = Visibility.Collapsed;
+            MarkdownOutlineInspector.Visibility = Visibility.Visible;
+            MarkdownOutlineInspector.RefreshUI();
+            return;
+        }
+        if (_vm.DocumentMode is DiagramDocumentMode.Swagger or DiagramDocumentMode.JsonData)
         {
             PlantUmlInspectorGrid.Visibility = Visibility.Collapsed;
             BpmnInspectorGrid.Visibility = Visibility.Collapsed;

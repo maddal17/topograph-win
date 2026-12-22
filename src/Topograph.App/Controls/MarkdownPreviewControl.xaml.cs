@@ -160,6 +160,55 @@ public partial class MarkdownPreviewControl : UserControl
         return int.TryParse(res?.Trim(), out int count) ? count : 0;
     }
 
+    public async Task<bool> ExportPdfAsync(string outputPath)
+    {
+        if (!_isLoaded || WebView.CoreWebView2 is null)
+            throw new InvalidOperationException("Markdown preview is not currently loaded.");
+        var settings = WebView.CoreWebView2.Environment.CreatePrintSettings();
+        settings.ShouldPrintBackgrounds = true;
+        return await WebView.CoreWebView2.PrintToPdfAsync(outputPath, settings);
+    }
+
+    public async Task<string> BuildStandaloneHtmlAsync(string title)
+    {
+        if (!_isLoaded || WebView.CoreWebView2 is null)
+            throw new InvalidOperationException("Markdown preview is not currently loaded.");
+        const string js = """
+            (function() {
+                var styles = Array.from(document.querySelectorAll('style')).map(function(s) { return s.outerHTML; }).join('\n');
+                var bodyNode = document.querySelector('#content, .markdown-body, main, body');
+                var bodyHTML = bodyNode ? bodyNode.innerHTML : document.body.innerHTML;
+                return styles + '<!--TOPOGRAPH_SPLIT-->' + bodyHTML;
+            })();
+            """;
+        var jsonRes = await WebView.ExecuteScriptAsync(js);
+        var raw = JsonSerializer.Deserialize<string>(jsonRes) ?? string.Empty;
+        var parts = raw.Split("<!--TOPOGRAPH_SPLIT-->", 2, StringSplitOptions.None);
+        var styles = parts.Length > 0 ? parts[0] : string.Empty;
+        var body = parts.Length > 1 ? parts[1] : raw;
+        var safeTitle = System.Net.WebUtility.HtmlEncode(title ?? "Document");
+        return $$"""
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+              <meta charset="UTF-8" />
+              <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+              <title>{{safeTitle}}</title>
+              {{styles}}
+              <style>
+                body { max-width: 920px; margin: 32px auto; padding: 0 24px; background: #ffffff; color: #1f2328; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; line-height: 1.6; }
+                .puml-block-toolbar { display: none !important; }
+              </style>
+            </head>
+            <body>
+              <article class="markdown-body">
+                {{body}}
+              </article>
+            </body>
+            </html>
+            """;
+    }
+
     private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
     {
         _isLoaded = true;

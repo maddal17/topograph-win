@@ -2160,6 +2160,21 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         }
     }
 
+    public void CloseActiveTab()
+    {
+        if (!_hasActiveDocument) return;
+        var active = OpenEditorsList.FirstOrDefault(e => e.IsActive);
+        if (active is not null)
+        {
+            CloseOpenEditor(active);
+        }
+        else
+        {
+            if (!ConfirmDiscardIfDirty()) return;
+            ClearToWelcomePage();
+        }
+    }
+
     public void CloseOpenEditor(OpenEditorItem item)
     {
         if (item.IsDirty && !ConfirmDiscardEditor(item)) return;

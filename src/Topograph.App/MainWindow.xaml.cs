@@ -39,6 +39,8 @@ public partial class MainWindow : Window
     internal Controls.PgWorkbenchResultsControl PgResultsControlPanel => PgResultsControl;
     internal Controls.ComparePreviewControl ComparePreviewControl => ComparePreview;
     internal Controls.StructuredCompareControl StructuredCompareControlPanel => StructuredCompare;
+    internal Controls.InspectorPanelControl InspectorPanel => InspectorControl;
+    internal Controls.CodeEditorControl CodeEditorPanel => CodeEditor;
     internal Controls.WelcomeStartControl WelcomeStartControl => WelcomeStart;
 
     public MainWindow(string? initialLaunchPath = null, StudioViewModel? viewModelOverride = null)
@@ -198,6 +200,9 @@ public partial class MainWindow : Window
         _vm.OpenCommandPaletteRequested += () => RunOnUi(() => new CommandPaletteWindow(_vm) { Owner = this }.ShowDialog());
         _vm.OpenLintDiagnosticsRequested += () => RunOnUi(() => new LintDiagnosticsWindow(_vm) { Owner = this }.ShowDialog());
         _vm.ApplyMarkdownFormatRequested += action => RunOnUi(() => CodeEditor.ApplyMarkdownFormat(action));
+        _vm.ApplyEditorUtilityRequested += action => RunOnUi(() => CodeEditor.ApplyEditorUtility(action));
+        _vm.ExportMarkdownPdfRequested += () => RunOnUi(() => _ = ExportMarkdownPdfWithDialogAsync());
+        _vm.ExportMarkdownHtmlRequested += () => RunOnUi(() => _ = ExportMarkdownHtmlWithDialogAsync());
         _vm.OpenCompareSnapshotRequested += () => RunOnUi(() => new CompareSnapshotWindow(_vm) { Owner = this }.ShowDialog());
         _vm.ThemeChanged += theme => RunOnUi(() => ApplyTheme(theme));
 
@@ -364,15 +369,25 @@ public partial class MainWindow : Window
         AddShortcut(Key.OemMinus, ModifierKeys.Control, () => _vm.ZoomOut());
         AddShortcut(Key.D0, ModifierKeys.Control, () => _vm.ResetZoom());
         AddShortcut(Key.D9, ModifierKeys.Control, () => _vm.ZoomToFit());
-        AddShortcut(Key.D, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.OpenCompareFilePanel());
+        AddShortcut(Key.D, ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Shift, () => _vm.OpenCompareFilePanel());
         AddShortcut(Key.D, ModifierKeys.Control | ModifierKeys.Alt, () => _vm.CompareActiveWithGitHead());
+        AddShortcut(Key.D, ModifierKeys.Control, () => _vm.ApplyEditorUtility(EditorTextUtilityAction.DuplicateLine));
+        AddShortcut(Key.OemQuestion, ModifierKeys.Control | ModifierKeys.Alt, () => _vm.ApplyEditorUtility(EditorTextUtilityAction.ToggleComment));
+        AddShortcut(Key.W, ModifierKeys.Control, () => _vm.CloseActiveTab());
+        AddShortcut(Key.W, ModifierKeys.Control | ModifierKeys.Shift, Close);
+        AddShortcut(Key.B, ModifierKeys.Control | ModifierKeys.Shift, () =>
+        {
+            if (_vm.DocumentMode == DiagramDocumentMode.Markdown && _vm.IsTextVisible)
+                _vm.ApplyMarkdownFormat(MarkdownFormatAction.Bold);
+            else
+                _vm.ToggleActivityTab(SidebarTab.Database);
+        });
         AddShortcut(Key.F, ModifierKeys.Control, () => CodeEditor.OpenFind(showReplace: false));
         AddShortcut(Key.H, ModifierKeys.Control, () => CodeEditor.OpenFind(showReplace: true));
         AddShortcut(Key.F3, ModifierKeys.None, () => CodeEditor.FindNext());
         AddShortcut(Key.F3, ModifierKeys.Shift, () => CodeEditor.FindPrevious());
         AddShortcut(Key.F, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.ShowWorkspaceSearchSidebar());
         AddShortcut(Key.G, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.ToggleGitSidebarFromStatusBar());
-        AddShortcut(Key.B, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.ToggleActivityTab(SidebarTab.Database));
         AddShortcut(Key.F11, ModifierKeys.None, () => _vm.ToggleDiagramFullScreen());
         AddShortcut(Key.Escape, ModifierKeys.None, () =>
         {
@@ -442,6 +457,9 @@ public partial class MainWindow : Window
         SqlConsoleToolbar.Visibility = (hasDoc && isSqlDdl && !_vm.IsCompareModeActive) ? Visibility.Visible : Visibility.Collapsed;
         MarkdownFormatBar.Visibility = (hasDoc && isMarkdown) ? Visibility.Visible : Visibility.Collapsed;
         MenuMarkdownFormat.IsEnabled = hasDoc && isMarkdown;
+        MenuExportMdPdf.IsEnabled = hasDoc && isMarkdown;
+        MenuExportMdHtml.IsEnabled = hasDoc && isMarkdown;
+        MenuCloseTab.IsEnabled = hasDoc;
         if (isSqlDdl)
         {
             SetToggleHighlight(SqlModeErBtn, _vm.SqlWorkbenchMode != SqlWorkbenchViewMode.Console);
@@ -1302,6 +1320,59 @@ public partial class MainWindow : Window
     {
         if (sender is MenuItem { Tag: string tag } && Enum.TryParse<MarkdownFormatAction>(tag, out var action))
             _vm.ApplyMarkdownFormat(action);
+    }
+
+    private void OnEditorUtilityMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { Tag: string tag } && Enum.TryParse<EditorTextUtilityAction>(tag, out var action))
+            _vm.ApplyEditorUtility(action);
+    }
+
+    private void OnMenuCloseTabClick(object sender, RoutedEventArgs e) => _vm.CloseActiveTab();
+    private void OnMenuCloseWindowClick(object sender, RoutedEventArgs e) => Close();
+    private void OnMenuExportMdPdfClick(object sender, RoutedEventArgs e) => _vm.RequestExportMarkdownPdf();
+    private void OnMenuExportMdHtmlClick(object sender, RoutedEventArgs e) => _vm.RequestExportMarkdownHtml();
+
+    private async Task ExportMarkdownPdfWithDialogAsync()
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "Export Markdown as PDF",
+            FileName = $"{Path.GetFileNameWithoutExtension(_vm.CurrentFilePath ?? "document")}.pdf",
+            Filter = "PDF Files (*.pdf)|*.pdf"
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            bool ok = await MarkdownPreview.ExportPdfAsync(dlg.FileName);
+            _vm.ShowTransientStatus(ok ? $"Exported PDF: {Path.GetFileName(dlg.FileName)}" : "PDF export did not complete", isWarning: !ok);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "PDF Export Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task ExportMarkdownHtmlWithDialogAsync()
+    {
+        var dlg = new SaveFileDialog
+        {
+            Title = "Export Markdown as Standalone HTML",
+            FileName = $"{Path.GetFileNameWithoutExtension(_vm.CurrentFilePath ?? "document")}.html",
+            Filter = "HTML Files (*.html)|*.html"
+        };
+        if (dlg.ShowDialog() != true) return;
+        try
+        {
+            var title = Path.GetFileNameWithoutExtension(_vm.CurrentFilePath ?? "Document");
+            var html = await MarkdownPreview.BuildStandaloneHtmlAsync(title);
+            await File.WriteAllTextAsync(dlg.FileName, html, new System.Text.UTF8Encoding(false));
+            _vm.ShowTransientStatus($"Exported HTML: {Path.GetFileName(dlg.FileName)}");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, ex.Message, "HTML Export Failed", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void OpenManual(string? chapterId)

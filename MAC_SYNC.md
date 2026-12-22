@@ -3,7 +3,7 @@
 - **Read-only upstream reference:** https://github.com/maddal17/topograph
   - Never modify, commit, or push to `maddal17/topograph` from Windows.
   - All Windows work lives exclusively in `maddal17/topograph-win`.
-- **Current synced Windows baseline:** `035b639` (plus Windows parity for `c411c4d`).
+- **Current synced Windows baseline:** `45676bc` (full feature parity with macOS `main`).
 - **Last upstream check:** 2026-12-23 (`HEAD` at `45676bc`).
 
 ## Phase 0 — Hardening & Rigorous Testing Harness (DONE)
@@ -28,8 +28,8 @@
 - [x] `75188a5` (2026-12-23) — Phase 3: Extended structured compare (SQL/DBML, OpenAPI, JSON/YAML) and live PG schema diff *(Iteration 5: 29/29 xUnit, 18/18 `--self-test-ui`, CLI `validate` SQL/JSON)*
 - [x] `8ab7a13` (2026-12-23) — Add Markdown editor formatting toolbar, Edit submenu, and formatter engine *(Iteration 6: 31/31 xUnit, 19/19 `--self-test-ui`)*
 - [x] `c4307e0` (2026-12-23) — Phase 4: Command Palette, Workspace Design-Code Linting, CLI directory validation, and Manual sync *(Iteration 6: 31/31 xUnit, 19/19 `--self-test-ui`, CLI `validate <dir>` exit 0/2)*
-- [ ] `954420a` (2026-12-23) — Iteration 1: Fix Compare Snapshot sheet, shortcut conflicts, native Cmd+W tab close, CRLF formatter bug, and edge cases
-- [ ] `41c65da` (2026-12-23) — Iteration 2: Smart editor ergonomics, Markdown Outline inspector, and Markdown PDF/HTML export
-- [ ] `4a69ed7` (2026-12-23) — Iteration 3: Code hygiene — zero warnings, static regex hoisting, dead code removal, modularization
-- [ ] `1f86783` (2026-12-23) — Iteration 4: Defer editor triggers cleanly, expand GUI self-test, final manual and shortcuts sync
-- [ ] `45676bc` (2026-12-23) — Remove Windows codebase (moved to topograph-win) and update repo for macOS-exclusive Topograph *(informational — Windows now standalone)*
+- [x] `954420a` (2026-12-23) — Iteration 1: Fix Compare Snapshot sheet, shortcut conflicts, native Cmd+W tab close, CRLF formatter bug, and edge cases *(Iteration 7: format-aware `CompareSnapshotWindow`, `Ctrl+W`/`Ctrl+Shift+W`, `Ctrl+Alt+Shift+D`, CRLF fix)*
+- [x] `41c65da` (2026-12-23) — Iteration 2: Smart editor ergonomics, Markdown Outline inspector, and Markdown PDF/HTML export *(Iteration 7: `EditorTextUtilities`, `MarkdownOutlineInspectorControl`, WebView2 PDF/HTML export)*
+- [x] `4a69ed7` (2026-12-23) — Iteration 3: Code hygiene — zero warnings, static regex hoisting, dead code removal, modularization *(Iteration 7: 0 C# compiler warnings, `[GeneratedRegex]`)*
+- [x] `1f86783` (2026-12-23) — Iteration 4: Defer editor triggers cleanly, expand GUI self-test, final manual and shortcuts sync *(Iteration 7: deferred trigger dispatch, final manual sync, 20/20 `--self-test-ui`)*
+- [x] `45676bc` (2026-12-23) — Remove Windows codebase (moved to topograph-win) and update repo for macOS-exclusive Topograph *(informational — Windows already standalone at `topograph-win`)*

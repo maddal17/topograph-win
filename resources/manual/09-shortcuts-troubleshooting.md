@@ -13,6 +13,7 @@
 | `⌥⇧⌘O` | Open Folder in New Window… |
 | `⌘P` | Quick Open File… |
 | `⌘S` / `⇧⌘S` / `⌥⌘S` | Save / Save As / Save All |
+| `⌘W` / `⇧⌘W` | Close Active Tab / Close Window |
 | `⇧⌘T` | Manage Templates… |
 | `⇧⌘C` | Copy Diagram as JPEG |
 | `⇧⌘E` | Export High-Res JPEG… |
@@ -27,6 +28,10 @@
 | `⌘J` | Jump to Selection |
 | `⇧⌘F` | Search in Workspace |
 | `⌃Space` | Trigger Autocomplete |
+| `⌥⌘/` | Toggle Line Comment (format-aware) |
+| `⌘D` | Duplicate Line / Selection |
+| `⌥↑` / `⌥↓` | Move Line(s) Up / Down |
+| `Tab` / `⇧Tab` | Indent / Dedent Selection |
 | `⇧⌘B` / `⌘I` | Markdown Bold / Italic |
 | `⇧⌘K` / `⌘K` | Markdown Inline Code / Link |
 
@@ -48,7 +53,7 @@
 ### Compare, SQL, Git & Help
 | Shortcut | Action |
 | --- | --- |
-| `⇧⌘D` | Compare with File… *(View menu)* |
+| `⌥⇧⌘D` | Compare with File… |
 | `⌥⌘D` | Compare with Git HEAD |
 | `⌘↩` | Run SQL Statement at Cursor |
 | `⇧⌘↩` | Run Full SQL Script |

@@ -49,6 +49,9 @@
                 <MenuItem x:Name="MenuNewFolder" Header="New Folder…" Click="OnMenuNewFolderClick" />
                 <MenuItem x:Name="MenuCloseFolder" Header="Close Folder" Click="OnMenuCloseFolderClick" />
                 <Separator />
+                <MenuItem x:Name="MenuCloseTab" Header="Close _Tab" InputGestureText="Ctrl+W" Click="OnMenuCloseTabClick" />
+                <MenuItem Header="Close _Window" InputGestureText="Ctrl+Shift+W" Click="OnMenuCloseWindowClick" />
+                <Separator />
                 <MenuItem x:Name="MenuSave" Header="_Save" InputGestureText="Ctrl+S" Click="OnMenuSaveClick" />
                 <MenuItem x:Name="MenuSaveAs" Header="Save _As…" InputGestureText="Ctrl+Shift+S" Click="OnMenuSaveAsClick" />
                 <MenuItem x:Name="MenuSaveAll" Header="Save A_ll" InputGestureText="Ctrl+Alt+S" Click="OnMenuSaveAllClick" />
@@ -57,6 +60,8 @@
                 <MenuItem x:Name="MenuExportJpeg" Header="Export High-Res _JPEG…" InputGestureText="Ctrl+Shift+E" Click="OnMenuExportJpegClick" />
                 <MenuItem x:Name="MenuExportPng" Header="Export PNG (2×)…" Click="OnMenuExportPngClick" />
                 <MenuItem x:Name="MenuExportSvg" Header="Export Vector SVG…" Click="OnMenuExportSvgClick" />
+                <MenuItem x:Name="MenuExportMdPdf" Header="Export Markdown as _PDF…" Click="OnMenuExportMdPdfClick" />
+                <MenuItem x:Name="MenuExportMdHtml" Header="Export Markdown as _HTML…" Click="OnMenuExportMdHtmlClick" />
                 <Separator />
                 <MenuItem Header="E_xit" InputGestureText="Alt+F4" Click="OnMenuExitClick" />
             </MenuItem>
@@ -76,6 +81,11 @@
                 <MenuItem Header="Find _Previous" InputGestureText="Shift+F3" Click="OnEditFindPrevClick" />
                 <Separator />
                 <MenuItem Header="Find in _Workspace…" InputGestureText="Ctrl+Shift+F" Click="OnEditFindInWorkspaceClick" />
+                <Separator />
+                <MenuItem Header="Toggle Line _Comment" InputGestureText="Ctrl+Alt+/" Tag="ToggleComment" Click="OnEditorUtilityMenuClick" />
+                <MenuItem Header="_Duplicate Line / Selection" InputGestureText="Ctrl+D" Tag="DuplicateLine" Click="OnEditorUtilityMenuClick" />
+                <MenuItem Header="Move Line _Up" InputGestureText="Alt+Up" Tag="MoveLineUp" Click="OnEditorUtilityMenuClick" />
+                <MenuItem Header="Move Line _Down" InputGestureText="Alt+Down" Tag="MoveLineDown" Click="OnEditorUtilityMenuClick" />
                 <Separator />
                 <MenuItem x:Name="MenuMarkdownFormat" Header="_Markdown Format">
                     <MenuItem Header="Bold" InputGestureText="Ctrl+Shift+B" Tag="Bold" Click="OnMarkdownFormatMenuClick" />
@@ -120,7 +130,7 @@
                 <MenuItem x:Name="MenuNavigateBack" Header="Navigate _Back" InputGestureText="Alt+Left" IsEnabled="False" Click="OnNavigateBackClick" />
                 <MenuItem x:Name="MenuNavigateForward" Header="Navigate _Forward" InputGestureText="Alt+Right" IsEnabled="False" Click="OnNavigateForwardClick" />
                 <Separator />
-                <MenuItem x:Name="MenuCompareFile" Header="Compare with _File…" InputGestureText="Ctrl+Shift+D" Click="OnCompareWithFileClick" />
+                <MenuItem x:Name="MenuCompareFile" Header="Compare with _File…" InputGestureText="Ctrl+Alt+Shift+D" Click="OnCompareWithFileClick" />
                 <MenuItem x:Name="MenuCompareGitHead" Header="Compare with Git _HEAD" InputGestureText="Ctrl+Alt+D" Click="OnCompareGitHeadClick" />
                 <MenuItem x:Name="MenuToggleGitTab" Header="Toggle _Git Changes &amp; Commits" InputGestureText="Ctrl+Shift+G" Click="OnToggleGitSidebarClick" />
                 <MenuItem x:Name="MenuCompareSaved" Header="Compare Unsaved vs. _Saved on Disk" Click="OnCompareSavedClick" />

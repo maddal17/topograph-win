@@ -15,6 +15,9 @@ public sealed partial class StudioViewModel
     public event Action? OpenCommandPaletteRequested;
     public event Action? OpenLintDiagnosticsRequested;
     public event Action<MarkdownFormatAction>? ApplyMarkdownFormatRequested;
+    public event Action<EditorTextUtilityAction>? ApplyEditorUtilityRequested;
+    public event Action? ExportMarkdownPdfRequested;
+    public event Action? ExportMarkdownHtmlRequested;
 
     public WorkspaceLintReport? WorkspaceLintReport => _workspaceLintReport;
     public bool IsLintingWorkspace => _isLintingWorkspace;
@@ -49,6 +52,34 @@ public sealed partial class StudioViewModel
         _pendingMarkdownFormatAction = action;
         _markdownFormatNonce = Guid.NewGuid();
         ApplyMarkdownFormatRequested?.Invoke(action);
+    }
+
+    public void ApplyEditorUtility(EditorTextUtilityAction action)
+    {
+        if (!_hasActiveDocument) return;
+        if (_isDiagramFullScreen)
+        {
+            _isDiagramFullScreen = false;
+            OnPropertyChanged(nameof(IsDiagramFullScreen));
+        }
+        if (!_isTextVisible)
+        {
+            _isTextVisible = true;
+            OnPropertyChanged(nameof(IsTextVisible));
+        }
+        ApplyEditorUtilityRequested?.Invoke(action);
+    }
+
+    public void RequestExportMarkdownPdf()
+    {
+        if (_documentMode != DiagramDocumentMode.Markdown) return;
+        ExportMarkdownPdfRequested?.Invoke();
+    }
+
+    public void RequestExportMarkdownHtml()
+    {
+        if (_documentMode != DiagramDocumentMode.Markdown) return;
+        ExportMarkdownHtmlRequested?.Invoke();
     }
 
     public void RunWorkspaceLint(bool silent = false)

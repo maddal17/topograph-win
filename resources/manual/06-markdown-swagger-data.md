@@ -15,6 +15,12 @@ When editing a Markdown file, a compact **formatting bar** appears directly abov
 
 All formatting actions preserve native **Undo (`⌘Z`)**.
 
+### Outline Inspector, Smart Lists & Export
+
+- **Markdown Outline & Diagrams (`⌘3`)**: View live word count, estimated reading time, a clickable **H1–H4 Table of Contents** (ignoring `#` comments inside code fences), and a quick jump list for every embedded PlantUML diagram.
+- **Smart List Continuation**: Pressing `Return` inside a bullet list, numbered list, task checklist (`- [ ]`), or blockquote automatically continues the marker (and increments numbers); pressing `Return` on an empty marker exits the list cleanly.
+- **PDF & HTML Export**: Use **Export → Export PDF…** or **Export Standalone HTML…** in the preview toolbar (or **File** menu / Command Palette) to export the rendered document with embedded PlantUML diagrams intact.
+
 ### Live Embedded PlantUML Blocks
 
 Any fenced code block tagged `plantuml` or `puml` renders **inline as a vector SVG diagram** using the local PlantUML engine:
