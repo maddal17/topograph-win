@@ -7,7 +7,8 @@ public enum DiagramDocumentMode
     Whiteboard,
     SqlDdl,
     Markdown,
-    Swagger
+    Swagger,
+    JsonData
 }
 
 public static class DiagramDocumentModeExtensions

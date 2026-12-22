@@ -189,6 +189,7 @@ internal static class UiSelfTestRunner
             File.WriteAllText(notesPath, "Plain text note\n", Encoding.UTF8);
             File.WriteAllText(sqlInitPath, SqlDdlSupport.StarterEcommerceSqlDdl, Encoding.UTF8);
             File.WriteAllText(dbmlInitPath, SqlDdlSupport.StarterEcommerceDbml, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(workspaceDir, "config.json"), JsonDataSupport.StarterJson, Encoding.UTF8);
 
             // Init git repo with initial commit so Extended view + Git Compare work
             RunGit(workspaceDir, "init");
@@ -667,6 +668,111 @@ internal static class UiSelfTestRunner
                 AssertTrue(wbSvg.Contains("<svg", StringComparison.OrdinalIgnoreCase) && wbw > 0 && wbh > 0, "Whiteboard v2.0 SVG export invalid");
 
                 return $"SQL DDL (4->5 tbls, 3 rels), DBML (4 tbls), SVG/PNG/ER/SQL/DBML exports, Whiteboard v2.0 Format Inspector ({vm.WhiteboardInspectorState.SelectionCount} sel) OK";
+            });
+
+            // 14. JSON/HTTP Viewer, EF Core Snapshot Extraction & PG Workbench
+            await RunSection("14. JSON/HTTP Viewer, EF Core Extractor & PG Workbench", async () =>
+            {
+                var jsonPath = Path.Combine(workspaceDir, "orders.json");
+                var yamlPath = Path.Combine(workspaceDir, "service.yaml");
+                var httpPath = Path.Combine(workspaceDir, "api.http");
+                var snapPath = Path.Combine(workspaceDir, "SampleDbContextModelSnapshot.cs");
+
+                File.WriteAllText(jsonPath, JsonDataSupport.StarterJson, Encoding.UTF8);
+                File.WriteAllText(yamlPath, "service: orders-api\nport: 8080\nfeatures:\n  retries: 3\n", Encoding.UTF8);
+                File.WriteAllText(httpPath, JsonDataSupport.StarterHttpRequests, Encoding.UTF8);
+                File.WriteAllText(snapPath, """
+                    partial class SampleDbContextModelSnapshot : ModelSnapshot
+                    {
+                        protected override void BuildModel(ModelBuilder modelBuilder)
+                        {
+                            modelBuilder.HasDefaultSchema("demo");
+                            modelBuilder.Entity("Demo.Account", b =>
+                            {
+                                b.Property<Guid>("Id").HasColumnType("uuid").HasColumnName("id");
+                                b.Property<string>("Owner").IsRequired().HasMaxLength(100).HasColumnType("character varying(100)").HasColumnName("owner");
+                                b.HasKey("Id").HasName("pk_accounts");
+                                b.ToTable("accounts", "demo");
+                            });
+                        }
+                    }
+                    """, Encoding.UTF8);
+
+                // JSON viewer live render + minify / format round-trip
+                vm.OpenFile(jsonPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.JsonData && !vm.IsRendering && vm.JsonDataNodeCount > 0,
+                    TimeSpan.FromSeconds(20), "JSON viewer initial render");
+                var origNodes = vm.JsonDataNodeCount;
+                vm.RunJsonDataAction("minify");
+                await WaitUntilAsync(() => !vm.SourceCode.Trim().Contains('\n'), TimeSpan.FromSeconds(10), "JSON minify action");
+                vm.RunJsonDataAction("format");
+                await WaitUntilAsync(() => vm.SourceCode.Contains('\n'), TimeSpan.FromSeconds(10), "JSON format action");
+
+                // Restore clean JSON before opening other files
+                vm.UpdateCodeFromEditor(JsonDataSupport.StarterJson);
+                vm.SaveDocument();
+
+                // YAML & HTTP viewers
+                vm.OpenFile(yamlPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.JsonData && vm.JsonDataFlavor == StructuredDataFlavor.Yaml && !vm.IsRendering,
+                    TimeSpan.FromSeconds(15), "YAML viewer render");
+                AssertTrue(vm.SyntaxError is null, $"Unexpected YAML error: {vm.SyntaxError?.Message}");
+
+                vm.OpenFile(httpPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.JsonData && vm.JsonDataFlavor == StructuredDataFlavor.Http && !vm.IsRendering,
+                    TimeSpan.FromSeconds(15), "HTTP viewer render");
+                AssertTrue(vm.SyntaxError is null, $"Unexpected HTTP error: {vm.SyntaxError?.Message}");
+
+                // Malformed JSON error detection
+                vm.OpenFile(jsonPath);
+                await WaitUntilAsync(() => vm.DocumentMode == DiagramDocumentMode.JsonData && !vm.IsRendering, TimeSpan.FromSeconds(10), "Re-open orders.json");
+                vm.UpdateCodeFromEditor("{\n  \"broken\": \n}");
+                await WaitUntilAsync(() => vm.SyntaxError is not null, TimeSpan.FromSeconds(8), "Malformed JSON syntax error");
+                vm.UpdateCodeFromEditor(JsonDataSupport.StarterJson);
+                vm.SaveDocument();
+
+                // EF Core snapshot extraction -> SQL DDL -> live WebView2 ER diagram
+                vm.ImportEfMigrationsFromPath(snapPath);
+                AssertTrue(vm.DocumentMode == DiagramDocumentMode.SqlDdl, "EF import must open SQL DDL mode");
+                AssertTrue(vm.SourceCode.Contains("CREATE TABLE IF NOT EXISTS demo.accounts", StringComparison.Ordinal), "Extracted SQL missing demo.accounts");
+                await WaitUntilAsync(() => !vm.IsRendering && vm.DiagramPixelWidth > 0, TimeSpan.FromSeconds(20), "Extracted EF SQL ER render");
+                var (efSvg, efW, efH) = await window.SqlDdlPreviewControl.ExportSvgAsync();
+                AssertTrue(efSvg.Contains("<svg", StringComparison.OrdinalIgnoreCase) && efW > 0 && efH > 0, "EF extracted SQL SVG invalid");
+
+                // SQL Console layout & mock query result formatting
+                vm.SqlWorkbenchMode = SqlWorkbenchViewMode.Console;
+                var mockRes = new PgQueryResult(
+                    Succeeded: true,
+                    Columns: ["id", "name", "note"],
+                    Rows: [["1", "alpha", PgDockerRunner.NullSentinel]],
+                    Notices: ["SELECT 1"],
+                    DurationMs: 4,
+                    RowCount: 1,
+                    Database: "sandbox");
+                vm.SetMockPgQueryResultForTest(mockRes);
+                await PumpDispatcherAsync(250);
+                AssertTrue(window.PgResultsControlPanel.Visibility == Visibility.Visible, "PgResultsControl must be visible in Console mode");
+                var csv = vm.FormatPgResultAsCsv(mockRes);
+                var jsonOut = vm.FormatPgResultAsJson(mockRes);
+                var mdOut = vm.FormatPgResultAsMarkdown(mockRes);
+                AssertTrue(csv.Contains("id,name,note", StringComparison.Ordinal), "CSV format mismatch");
+                AssertTrue(jsonOut.Contains("\"note\": null", StringComparison.Ordinal), "JSON format NULL mismatch");
+                AssertTrue(mdOut.Contains("| NULL |", StringComparison.Ordinal), "Markdown format NULL mismatch");
+
+                // Database Navigator sidebar & graceful Docker status check
+                vm.ToggleActivityTab(SidebarTab.Database);
+                await PumpDispatcherAsync(200);
+                AssertTrue(window.DatabaseNavigatorControl.Visibility == Visibility.Visible, "DatabaseNavigator must be visible when DB tab active");
+                await vm.RefreshPgDockerStatusAsync();
+                await PumpDispatcherAsync(150);
+                AssertTrue(!string.IsNullOrWhiteSpace(vm.PgDockerStatus.Message), "PG Docker status message must be non-empty");
+
+                // Restore defaults cleanly
+                vm.SqlWorkbenchMode = SqlWorkbenchViewMode.ErDiagram;
+                vm.ToggleActivityTab(SidebarTab.Files);
+                await PumpDispatcherAsync(100);
+
+                return $"JSON ({origNodes} nodes, minify/format OK), YAML, HTTP, EF snapshot->ER ({efW}x{efH}), SQL Console formatters, DB Navigator ({vm.PgDockerStatus.Message}) OK";
             });
         }
         finally

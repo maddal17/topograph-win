@@ -102,10 +102,14 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         public bool? WhiteboardInspectorVisible { get; set; }
         public bool? SqlDdlTextVisible { get; set; }
         public bool? SqlDdlInspectorVisible { get; set; }
+        public bool? JsonDataTextVisible { get; set; }
+        public bool? JsonDataInspectorVisible { get; set; }
         public bool? MarkdownTextVisible { get; set; }
         public bool? MarkdownInspectorVisible { get; set; }
         public bool? SwaggerTextVisible { get; set; }
         public bool? SwaggerInspectorVisible { get; set; }
+        public double? SqlConsoleSplitRatio { get; set; }
+        public PgDockerConfig? PgDockerConfig { get; set; }
         public double? SidebarWidth { get; set; }
         public double? InspectorWidth { get; set; }
         public double? TextSplitRatio { get; set; }
@@ -477,6 +481,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         DiagramDocumentMode.SqlDdl => _sqlDdlSyntax == SqlSchemaSyntax.Dbml ? "Untitled.dbml" : "Untitled.sql",
         DiagramDocumentMode.Markdown => "Untitled.md",
         DiagramDocumentMode.Swagger => "Untitled.swagger.json",
+        DiagramDocumentMode.JsonData => $"Untitled.{_jsonDataFlavor.DefaultExtension()}",
         _ => "Untitled.puml"
     };
     public string WindowTitle
@@ -572,6 +577,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         else if (_documentMode is DiagramDocumentMode.Markdown or DiagramDocumentMode.Swagger)
         {
             ScheduleWebPreviewRefresh(220);
+        }
+        else if (_documentMode == DiagramDocumentMode.JsonData)
+        {
+            ScheduleJsonDataPreviewRefresh(180);
         }
         else
         {
@@ -1148,7 +1157,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         var dlg = new OpenFileDialog
         {
             Title = "Open File",
-            Filter = "All Supported Files|*.puml;*.plantuml;*.iuml;*.wsd;*.pu;*.bpmn;*.bpmn2;*.drawio;*.topograph;*.xml;*.md;*.markdown;*.json;*.yaml;*.yml|PlantUML Diagrams|*.puml;*.plantuml;*.iuml;*.wsd;*.pu|BPMN 2.0 Diagrams|*.bpmn;*.bpmn2;*.xml|Whiteboard (.drawio)|*.drawio;*.topograph|Markdown Documents|*.md;*.markdown|Swagger / OpenAPI|*.json;*.yaml;*.yml|All Files|*.*",
+            Filter = "All Supported Files|*.puml;*.plantuml;*.iuml;*.wsd;*.pu;*.bpmn;*.bpmn2;*.drawio;*.topograph;*.xml;*.sql;*.ddl;*.dbml;*.md;*.markdown;*.json;*.jsonc;*.json5;*.jsonl;*.ndjson;*.yaml;*.yml;*.http;*.rest;*.toml;*.ini;*.env;*.log|PlantUML Diagrams|*.puml;*.plantuml;*.iuml;*.wsd;*.pu|BPMN 2.0 Diagrams|*.bpmn;*.bpmn2;*.xml|Whiteboard (.drawio)|*.drawio;*.topograph|SQL DDL & DBML|*.sql;*.ddl;*.dbml|JSON / YAML / HTTP / Config|*.json;*.jsonc;*.json5;*.jsonl;*.ndjson;*.yaml;*.yml;*.http;*.rest;*.toml;*.ini;*.env;*.log|Markdown Documents|*.md;*.markdown|All Files|*.*",
             InitialDirectory = _workspaceFolderPath ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
         };
         if (dlg.ShowDialog() == true)
@@ -1415,6 +1424,16 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 title = "Save Swagger / OpenAPI Spec";
                 filter = "OpenAPI JSON (*.json)|*.json|OpenAPI YAML (*.yaml;*.yml)|*.yaml;*.yml|All Files|*.*";
                 defaultExt = ".json";
+                break;
+            case DiagramDocumentMode.SqlDdl:
+                title = _sqlDdlSyntax == SqlSchemaSyntax.Dbml ? "Save DBML Schema" : "Save SQL DDL Schema";
+                filter = "SQL DDL (*.sql;*.ddl)|*.sql;*.ddl|DBML Schema (*.dbml)|*.dbml|All Files|*.*";
+                defaultExt = _sqlDdlSyntax == SqlSchemaSyntax.Dbml ? ".dbml" : ".sql";
+                break;
+            case DiagramDocumentMode.JsonData:
+                title = $"Save {_jsonDataFlavor.DisplayName()} Document";
+                filter = "JSON (*.json)|*.json|JSONC / JSON5 (*.jsonc;*.json5)|*.jsonc;*.json5|JSONL (*.jsonl;*.ndjson)|*.jsonl;*.ndjson|YAML (*.yaml;*.yml)|*.yaml;*.yml|HTTP Requests (*.http;*.rest)|*.http;*.rest|TOML / INI (*.toml;*.ini;*.env)|*.toml;*.ini;*.env|All Files|*.*";
+                defaultExt = $".{_jsonDataFlavor.DefaultExtension()}";
                 break;
             default:
                 title = "Save PlantUML File";
@@ -2781,6 +2800,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 _swaggerSessionTextVisible = _isTextVisible;
                 _swaggerSessionInspectorVisible = _isInspectorVisible;
                 break;
+            case DiagramDocumentMode.JsonData:
+                _jsonDataSessionTextVisible = _isTextVisible;
+                _jsonDataSessionInspectorVisible = _isInspectorVisible;
+                break;
         }
     }
 
@@ -2828,6 +2851,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
             case DiagramDocumentMode.Swagger:
                 _isTextVisible = _swaggerSessionTextVisible;
                 _isInspectorVisible = _swaggerSessionInspectorVisible;
+                break;
+            case DiagramDocumentMode.JsonData:
+                _isTextVisible = _jsonDataSessionTextVisible;
+                _isInspectorVisible = _jsonDataSessionInspectorVisible;
                 break;
             default:
                 _isTextVisible = _plantUmlSessionTextVisible;
@@ -2983,6 +3010,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
             _sqlDdlDialect = SqlDdlSupport.DetectDialect(code);
             _sqlDdlTableCount = summary.TableCount;
             _sqlDdlRelationCount = summary.RelationCount;
+            _sqlWorkbenchMode = SqlDdlSupport.DetectRecommendedWorkbenchMode(filePath, code, _sqlDdlSyntax);
             OnPropertyChanged(nameof(BpmnElementCount));
             OnPropertyChanged(nameof(WhiteboardElementCount));
             OnPropertyChanged(nameof(DiagramPixelWidth));
@@ -2993,6 +3021,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
             OnPropertyChanged(nameof(SqlDdlDialect));
             OnPropertyChanged(nameof(SqlDdlTableCount));
             OnPropertyChanged(nameof(SqlDdlRelationCount));
+            OnPropertyChanged(nameof(SqlWorkbenchMode));
             _isSyncingFromInspector = false;
             _isSyncingFromBpmnCanvas = false;
             _isSyncingFromWhiteboardCanvas = false;
@@ -3037,6 +3066,27 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 _syntaxError = swaggerErr;
                 OnPropertyChanged(nameof(IsRendering));
                 OnPropertyChanged(nameof(SyntaxError));
+            }
+            else if (detectedMode == DiagramDocumentMode.JsonData)
+            {
+                _jsonDataFlavor = JsonDataSupport.DetectFlavor(filePath, code);
+                _jsonDataNodeCount = 0;
+                OnPropertyChanged(nameof(JsonDataFlavor));
+                OnPropertyChanged(nameof(JsonDataNodeCount));
+                if (JsonDataValidator.Validate(code, filePath, _jsonDataFlavor) is { } jsonErr)
+                {
+                    _isRendering = false;
+                    _syntaxError = jsonErr;
+                    OnPropertyChanged(nameof(IsRendering));
+                    OnPropertyChanged(nameof(SyntaxError));
+                }
+                else
+                {
+                    _isRendering = true;
+                    _webPreviewRevision++;
+                    OnPropertyChanged(nameof(IsRendering));
+                    OnPropertyChanged(nameof(WebPreviewRevision));
+                }
             }
             else
             {
@@ -3432,10 +3482,19 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         if (settings.WhiteboardInspectorVisible is bool wi) _whiteboardSessionInspectorVisible = wi;
         if (settings.SqlDdlTextVisible is bool sdt) _sqlDdlSessionTextVisible = sdt;
         if (settings.SqlDdlInspectorVisible is bool sdi) _sqlDdlSessionInspectorVisible = sdi;
+        if (settings.JsonDataTextVisible is bool jdt) _jsonDataSessionTextVisible = jdt;
+        if (settings.JsonDataInspectorVisible is bool jdi) _jsonDataSessionInspectorVisible = jdi;
         if (settings.MarkdownTextVisible is bool mt) _markdownSessionTextVisible = mt;
         if (settings.MarkdownInspectorVisible is bool mi) _markdownSessionInspectorVisible = mi;
         if (settings.SwaggerTextVisible is bool st) _swaggerSessionTextVisible = st;
         if (settings.SwaggerInspectorVisible is bool si) _swaggerSessionInspectorVisible = si;
+        if (settings.SqlConsoleSplitRatio is double csr && double.IsFinite(csr))
+            _sqlConsoleSplitRatio = Math.Clamp(csr, 0.2, 0.8);
+        if (settings.PgDockerConfig is not null)
+        {
+            _pgDockerConfig = settings.PgDockerConfig.Clone();
+            _pgSelectedDatabase = _pgDockerConfig.Database;
+        }
 
         _isTextVisible = _plantUmlSessionTextVisible;
         _isInspectorVisible = _plantUmlSessionInspectorVisible;
@@ -3522,10 +3581,14 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 WhiteboardInspectorVisible = _whiteboardSessionInspectorVisible,
                 SqlDdlTextVisible = _sqlDdlSessionTextVisible,
                 SqlDdlInspectorVisible = _sqlDdlSessionInspectorVisible,
+                JsonDataTextVisible = _jsonDataSessionTextVisible,
+                JsonDataInspectorVisible = _jsonDataSessionInspectorVisible,
                 MarkdownTextVisible = _markdownSessionTextVisible,
                 MarkdownInspectorVisible = _markdownSessionInspectorVisible,
                 SwaggerTextVisible = _swaggerSessionTextVisible,
                 SwaggerInspectorVisible = _swaggerSessionInspectorVisible,
+                SqlConsoleSplitRatio = _sqlConsoleSplitRatio,
+                PgDockerConfig = _pgDockerConfig,
                 SidebarWidth = _sidebarWidth,
                 InspectorWidth = _inspectorWidth,
                 TextSplitRatio = _textSplitRatio,

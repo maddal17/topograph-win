@@ -102,6 +102,33 @@ public partial class SqlDdlInspectorControl : UserControl
             actions.Children.Add(MakeBtn("Open as PlantUML ER", "BlueprintButtonStyle", () => _vm.RunSqlDdlAction("openPlantUMLER"), marginBottom: 0));
             InspectorHost.Children.Add(MakeCard("DESIGNER ACTIONS", actions));
 
+            // 2b. Local PG Docker Workbench & EF Core Extractor
+            var pg = new StackPanel();
+            var pgStatus = _vm.PgDockerStatus;
+            var statusLbl = new TextBlock
+            {
+                Text = pgStatus.ContainerRunning
+                    ? $"● Running (:{_vm.PgDockerConfig.Port}) — DB: {_vm.PgSelectedDatabase}"
+                    : (pgStatus.DaemonRunning ? "● Container Stopped" : (pgStatus.DockerInstalled ? "● Docker Offline" : "● Docker Not Installed")),
+                FontSize = 11,
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            statusLbl.SetResourceReference(TextBlock.ForegroundProperty, pgStatus.ContainerRunning ? "AccentNominalBrush" : "SecondaryTextBrush");
+            pg.Children.Add(statusLbl);
+            pg.Children.Add(MakeButtonRow(
+                MakeBtn(_vm.SqlWorkbenchMode == SqlWorkbenchViewMode.Console ? "ER Mode" : "SQL Console", "BlueprintButtonStyle", () =>
+                {
+                    _vm.SqlWorkbenchMode = _vm.SqlWorkbenchMode == SqlWorkbenchViewMode.Console
+                        ? SqlWorkbenchViewMode.ErDiagram
+                        : SqlWorkbenchViewMode.Console;
+                    RefreshUI();
+                }),
+                MakeBtn("Run SQL", "AccentButtonStyle", () => _ = _vm.RunActiveSqlInPgDockerAsync(freshDatabase: false))));
+            pg.Children.Add(MakeButtonRow(
+                MakeBtn("Load Fresh DB", "BlueprintButtonStyle", () => _ = _vm.RunActiveSqlInPgDockerAsync(freshDatabase: true)),
+                MakeBtn("Import EF…", "BlueprintButtonStyle", () => _vm.ImportEfMigrationsDialog())));
+            InspectorHost.Children.Add(MakeCard("LOCAL PG DOCKER SANDBOX", pg));
+
             // 3. View Options
             var view = new StackPanel();
             view.Children.Add(MakeCheck("Show Column Types", s.Options.ShowTypes, v => _vm.RunSqlDdlAction("setViewOption", new Dictionary<string, object?> { ["showTypes"] = v })));

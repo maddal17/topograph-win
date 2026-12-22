@@ -55,6 +55,7 @@ public partial class QuickOpenWindow : Window
             WorkspaceFileKind.SqlDdl => "SQL",
             WorkspaceFileKind.Markdown => "MD",
             WorkspaceFileKind.Swagger => "API",
+            WorkspaceFileKind.JsonData => "JSON",
             _ => System.IO.Path.GetExtension(cand.Node.Name).TrimStart('.').ToUpperInvariant() is { Length: > 0 } e ? e : "FILE"
         };
 
@@ -78,6 +79,7 @@ public partial class QuickOpenWindow : Window
             WorkspaceFileKind.Whiteboard => "AccentAmberBrush",
             WorkspaceFileKind.SqlDdl => "AccentNominalBrush",
             WorkspaceFileKind.Swagger => "AccentNominalBrush",
+            WorkspaceFileKind.JsonData => "AccentAmberBrush",
             _ => "AccentBrush"
         });
         badge.Child = badgeLbl;

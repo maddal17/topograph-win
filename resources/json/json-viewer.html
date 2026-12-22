@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Topograph JSON &amp; Data Inspector</title>
+<link rel="stylesheet" href="json-viewer.css">
+</head>
+<body data-backdrop="grid">
+  <div id="jv-root">
+    <div id="jv-toolbar" role="toolbar" aria-label="JSON Data Inspector Tools">
+      <div class="jv-search-wrap">
+        <input id="jv-search" type="search" placeholder="Filter keys, values, or $.path…" autocomplete="off" />
+        <span id="jv-match-count" class="jv-match-count"></span>
+      </div>
+
+      <div class="jv-segmented" title="View mode">
+        <button id="jv-view-tree" class="jv-seg-btn active" type="button">Tree</button>
+        <button id="jv-view-table" class="jv-seg-btn" type="button">Table</button>
+      </div>
+
+      <div class="jv-group" title="Default expansion depth">
+        <button class="jv-btn jv-depth-btn" data-depth="1" type="button">1</button>
+        <button class="jv-btn jv-depth-btn active" data-depth="2" type="button">2</button>
+        <button class="jv-btn jv-depth-btn" data-depth="8" type="button">All</button>
+      </div>
+
+      <div class="jv-sep"></div>
+
+      <div class="jv-group">
+        <button id="jv-btn-format" class="jv-btn" type="button" title="Pretty-print JSON back to editor">Format</button>
+        <button id="jv-btn-minify" class="jv-btn" type="button" title="Minify JSON back to editor">Minify</button>
+        <button id="jv-btn-sort" class="jv-btn" type="button" title="Sort object keys alphabetically">Sort</button>
+        <button id="jv-btn-convert" class="jv-btn jv-btn-accent" type="button" title="Convert JSON ↔ YAML">→ YAML</button>
+      </div>
+
+      <span id="jv-badge" class="jv-badge">JSON</span>
+    </div>
+
+    <div id="jv-meta">Ready</div>
+    <div id="jv-error" class="jv-hidden"></div>
+    <div id="jv-http-bar" class="jv-http-bar jv-hidden"></div>
+    <div id="jv-content"></div>
+  </div>
+
+  <script src="js-yaml.min.js"></script>
+  <script src="json-viewer.js"></script>
+</body>
+</html>

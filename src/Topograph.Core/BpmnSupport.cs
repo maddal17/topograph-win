@@ -42,6 +42,19 @@ public static class BpmnSupport
                         return DiagramDocumentMode.Swagger;
                     }
                 }
+                if (JsonDataSupport.AllExtensions.Contains(ext))
+                {
+                    return DiagramDocumentMode.JsonData;
+                }
+                if (ext == "log" && JsonDataSupport.IsJsonLineLogContent(content))
+                {
+                    return DiagramDocumentMode.JsonData;
+                }
+            }
+
+            if (JsonDataSupport.IsJsonDataDotfile(filePath))
+            {
+                return DiagramDocumentMode.JsonData;
             }
         }
 
@@ -70,6 +83,11 @@ public static class BpmnSupport
         if (SwaggerValidator.IsSwaggerContent(trimmed))
         {
             return DiagramDocumentMode.Swagger;
+        }
+
+        if (string.IsNullOrEmpty(filePath) && JsonDataSupport.IsJsonOrAdjacentContent(trimmed))
+        {
+            return DiagramDocumentMode.JsonData;
         }
 
         return DiagramDocumentMode.PlantUML;

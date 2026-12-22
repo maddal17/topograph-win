@@ -31,7 +31,11 @@
                 <MenuItem Header="New Blank _Whiteboard (.drawio)" Click="OnMenuNewBlankWhiteboardClick" />
                 <MenuItem Header="New Blank S_QL DDL Schema (.sql)" Click="OnMenuNewBlankSqlDdlClick" />
                 <MenuItem Header="New Blank _DBML Schema (.dbml)" Click="OnMenuNewBlankDbmlClick" />
+                <MenuItem Header="New SQL Query _Console (.sql)" Click="OnMenuNewBlankSqlConsoleClick" />
+                <MenuItem Header="New Blank _JSON Document (.json)" Click="OnMenuNewBlankJsonClick" />
+                <MenuItem Header="New Blank _HTTP Requests (.http)" Click="OnMenuNewBlankHttpClick" />
                 <MenuItem Header="New Blank _Markdown (.md)" Click="OnMenuNewBlankMarkdownClick" />
+                <MenuItem Header="Import _EF Core Migrations…" Click="OnMenuImportEfClick" />
                 <MenuItem Header="New File in _Folder…" InputGestureText="Ctrl+Alt+N" Click="OnMenuNewInFolderClick" />
                 <MenuItem Header="_Manage Templates…" InputGestureText="Ctrl+Shift+T" Click="OnMenuManageTemplatesClick" />
                 <MenuItem Header="Se_ttings…" InputGestureText="Ctrl+," Click="OnSettingsClick" />
@@ -298,6 +302,31 @@
                                            Foreground="{DynamicResource StatusBarBgBrush}" />
                             </Border>
                         </Grid>
+                        <Grid Width="34" Height="34" Margin="0,6,0,0">
+                            <Button x:Name="ActivityDatabaseBtn"
+                                    Style="{StaticResource FlatIconButtonStyle}"
+                                    Width="32"
+                                    Height="32"
+                                    Padding="0"
+                                    Click="OnActivityDatabaseClick"
+                                    ToolTip="Database Navigator — Local PostgreSQL (Ctrl+Shift+B)">
+                                <TextBlock Text="⛁" FontSize="15" />
+                            </Button>
+                            <Border x:Name="ActivityDbBadge"
+                                    Visibility="Collapsed"
+                                    Background="{DynamicResource AccentNominalBrush}"
+                                    CornerRadius="7"
+                                    Padding="4,0"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Bottom"
+                                    IsHitTestVisible="False">
+                                <TextBlock x:Name="ActivityDbBadgeText"
+                                           FontFamily="Cascadia Mono, Consolas"
+                                           FontSize="8.5"
+                                           FontWeight="Bold"
+                                           Foreground="{DynamicResource StatusBarBgBrush}" />
+                            </Border>
+                        </Grid>
                     </StackPanel>
 
                     <Button x:Name="ActivitySettingsBtn"
@@ -327,6 +356,7 @@
                 </Grid.ColumnDefinitions>
 
                 <controls:FolderSidebarControl x:Name="SidebarControl" Grid.Column="0" />
+                <controls:DatabaseNavigatorSidebarControl x:Name="DatabaseNavigator" Grid.Column="0" Visibility="Collapsed" />
 
                 <GridSplitter x:Name="Splitter1"
                               Grid.Column="1"
@@ -355,14 +385,41 @@
                         <RowDefinition x:Name="DiagramRow" Height="0" />
                     </Grid.RowDefinitions>
 
-                    <!-- Editor Pane with Error Banner -->
+                    <!-- Editor Pane with SQL Console Toolbar & Error Banner -->
                     <Grid x:Name="EditorContainer" Grid.Column="0" Grid.Row="0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
                         </Grid.RowDefinitions>
-                        <Border x:Name="SyntaxErrorBanner"
+                        <Border x:Name="SqlConsoleToolbar"
                                 Grid.Row="0"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource ToolbarBgBrush}"
+                                BorderBrush="{DynamicResource HairlineBrush}"
+                                BorderThickness="0,0,0,1"
+                                Padding="8,4">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="SqlPgDbText"
+                                               FontFamily="Cascadia Mono, Consolas"
+                                               FontSize="10.5"
+                                               Foreground="{DynamicResource SecondaryTextBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource AccentButtonStyle}" Padding="8,2" Content="▶ Run" ToolTip="Run statement at cursor (Ctrl+Enter)" Click="OnSqlRunStatementClick" />
+                                    <Button Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="4,0,0,0" Content="Explain" ToolTip="EXPLAIN ANALYZE current statement" Click="OnSqlExplainClick" />
+                                    <Button Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="4,0,0,0" Content="Run Script" ToolTip="Run full SQL script (Ctrl+Shift+Enter)" Click="OnSqlRunScriptClick" />
+                                    <Button Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="4,0,0,0" Content="Import EF…" ToolTip="Extract PostgreSQL DDL from EF Core snapshot" Click="OnMenuImportEfClick" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="SqlModeErBtn" Style="{StaticResource FlatIconButtonStyle}" Padding="7,2" FontSize="11" Content="ER Diagram" Click="OnSqlModeErClick" />
+                                    <Button x:Name="SqlModeConsoleBtn" Style="{StaticResource FlatIconButtonStyle}" Padding="7,2" FontSize="11" Content="SQL Console" Margin="2,0,0,0" Click="OnSqlModeConsoleClick" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border x:Name="SyntaxErrorBanner"
+                                Grid.Row="1"
                                 Visibility="Collapsed"
                                 Background="#28F59E0B"
                                 BorderBrush="{DynamicResource AccentAmberBrush}"
@@ -379,7 +436,7 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
-                        <controls:CodeEditorControl x:Name="CodeEditor" Grid.Row="1" />
+                        <controls:CodeEditorControl x:Name="CodeEditor" Grid.Row="2" />
                     </Grid>
 
                     <GridSplitter x:Name="Splitter2"
@@ -392,11 +449,13 @@
                                   ResizeBehavior="PreviousAndNext"
                                   DragCompleted="OnEditorDiagramSplitterDragCompleted" />
 
-                    <!-- Diagram / BPMN / Markdown / Swagger Preview Host -->
+                    <!-- Diagram / BPMN / Markdown / Swagger / JSON / PG Results Host -->
                     <Grid x:Name="PreviewContainer" Grid.Column="2" Grid.Row="0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
+                            <RowDefinition x:Name="MainPreviewRow" Height="*" />
+                            <RowDefinition x:Name="PgResultsSplitterRow" Height="0" />
+                            <RowDefinition x:Name="PgResultsRow" Height="0" />
                         </Grid.RowDefinitions>
                         <Border x:Name="CallNavErrorBanner"
                                 Grid.Row="0"
@@ -427,13 +486,14 @@
                                            TextWrapping="Wrap" />
                             </DockPanel>
                         </Border>
-                        <Grid Grid.Row="1">
+                        <Grid x:Name="MainPreviewHost" Grid.Row="1">
                             <controls:DiagramPreviewControl x:Name="PlantUmlPreview" />
                             <controls:BpmnPreviewControl x:Name="BpmnPreview" Visibility="Collapsed" />
                             <controls:WhiteboardPreviewControl x:Name="WhiteboardPreview" Visibility="Collapsed" />
                             <controls:SqlDdlPreviewControl x:Name="SqlDdlPreview" Visibility="Collapsed" />
                             <controls:MarkdownPreviewControl x:Name="MarkdownPreview" Visibility="Collapsed" />
                             <controls:SwaggerPreviewControl x:Name="SwaggerPreview" Visibility="Collapsed" />
+                            <controls:JsonDataPreviewControl x:Name="JsonDataPreview" Visibility="Collapsed" />
                             <Grid x:Name="CompareHostGrid" Visibility="Collapsed">
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto" />
@@ -533,6 +593,18 @@
                                     Content="Exit Whole Screen (F11)"
                                     Click="OnToggleFullScreenClick" />
                         </Grid>
+
+                        <GridSplitter x:Name="PgResultsSplitter"
+                                      Grid.Row="2"
+                                      Height="5"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Stretch"
+                                      Background="{DynamicResource HairlineBrush}"
+                                      ResizeDirection="Rows"
+                                      Visibility="Collapsed" />
+                        <controls:PgWorkbenchResultsControl x:Name="PgResultsControl"
+                                                            Grid.Row="3"
+                                                            Visibility="Collapsed" />
                     </Grid>
                 </Grid>
 

@@ -16,6 +16,9 @@ public partial class CodeEditorControl : UserControl
     private bool _isApplyingExternalUpdate;
     private string _lastDocumentIdentity = string.Empty;
     private DiagramDocumentMode _documentMode = DiagramDocumentMode.PlantUML;
+    private StructuredDataFlavor _jsonDataFlavor = StructuredDataFlavor.Json;
+    private PgDatabaseCatalog? _livePgCatalog;
+    private Guid _lastInsertNonce;
     private StudioAppearanceTheme _theme = StudioAppearanceTheme.System;
     private bool _lastEffectiveDark = StudioAppearanceTheme.System.IsEffectivelyDark();
     private int? _errorLine;
@@ -25,12 +28,15 @@ public partial class CodeEditorControl : UserControl
 
     public event Action<string>? TextEdited;
     public event Action<int, int>? CursorPositionChanged;
+    public event Action<int, int>? SelectionRangeChanged;
+    public event Action? RunStatementShortcutRequested;
+    public event Action? RunScriptShortcutRequested;
 
     public CodeEditorControl()
     {
         InitializeComponent();
 
-        _colorizer = new SyntaxColorizer(() => _documentMode, () => StudioThemePalette.For(_theme));
+        _colorizer = new SyntaxColorizer(() => _documentMode, () => _jsonDataFlavor, () => StudioThemePalette.For(_theme));
         _errorRenderer = new ErrorLineBackgroundRenderer(() => _errorLine);
 
         Editor.TextArea.TextView.LineTransformers.Add(_colorizer);
@@ -42,20 +48,33 @@ public partial class CodeEditorControl : UserControl
 
         Editor.TextChanged += OnEditorTextChanged;
         Editor.TextArea.Caret.PositionChanged += OnCaretPositionChanged;
+        Editor.TextArea.SelectionChanged += OnSelectionChanged;
         Editor.TextArea.KeyDown += OnTextAreaKeyDown;
         Editor.TextArea.TextEntered += OnTextAreaTextEntered;
 
         ApplyTheme(_theme);
     }
 
-    public void UpdateState(string text, string documentIdentity, DiagramDocumentMode mode, StudioAppearanceTheme theme, int? errorLine)
+    public void UpdateState(
+        string text,
+        string documentIdentity,
+        DiagramDocumentMode mode,
+        StudioAppearanceTheme theme,
+        int? errorLine,
+        StructuredDataFlavor jsonDataFlavor = StructuredDataFlavor.Json,
+        PgDatabaseCatalog? livePgCatalog = null,
+        string? insertText = null,
+        Guid insertTextNonce = default)
     {
         bool switchedDoc = _lastDocumentIdentity != documentIdentity;
         bool switchedMode = _documentMode != mode;
+        bool switchedFlavor = _jsonDataFlavor != jsonDataFlavor;
         bool switchedTheme = _theme != theme || _lastEffectiveDark != theme.IsEffectivelyDark();
         bool errorChanged = _errorLine != errorLine;
 
         _documentMode = mode;
+        _jsonDataFlavor = jsonDataFlavor;
+        _livePgCatalog = livePgCatalog;
         _errorLine = errorLine;
 
         if (switchedTheme)
@@ -87,10 +106,27 @@ public partial class CodeEditorControl : UserControl
             _isApplyingExternalUpdate = false;
             Editor.TextArea.TextView.Redraw();
         }
-        else if (switchedMode || errorChanged)
+        else if (switchedMode || switchedFlavor || errorChanged)
         {
             Editor.TextArea.TextView.Redraw();
         }
+
+        if (insertTextNonce != Guid.Empty && insertTextNonce != _lastInsertNonce)
+        {
+            _lastInsertNonce = insertTextNonce;
+            if (!string.IsNullOrEmpty(insertText))
+                InsertTextAtCursor(insertText);
+        }
+    }
+
+    public void InsertTextAtCursor(string text)
+    {
+        if (Editor.Document is null) return;
+        int start = Editor.SelectionStart;
+        int length = Editor.SelectionLength;
+        Editor.Document.Replace(start, length, text);
+        Editor.Select(start + text.Length, 0);
+        Editor.Focus();
     }
 
     public void ScrollToLine(int line)
@@ -134,7 +170,16 @@ public partial class CodeEditorControl : UserControl
         TextEdited?.Invoke(Editor.Text);
     }
 
-    private void OnCaretPositionChanged(object? sender, EventArgs e) => NotifyCursor();
+    private void OnCaretPositionChanged(object? sender, EventArgs e)
+    {
+        NotifyCursor();
+        SelectionRangeChanged?.Invoke(Editor.SelectionStart, Editor.SelectionLength);
+    }
+
+    private void OnSelectionChanged(object? sender, EventArgs e)
+    {
+        SelectionRangeChanged?.Invoke(Editor.SelectionStart, Editor.SelectionLength);
+    }
 
     private void NotifyCursor()
     {
@@ -144,6 +189,17 @@ public partial class CodeEditorControl : UserControl
 
     private void OnTextAreaKeyDown(object sender, KeyEventArgs e)
     {
+        if (_documentMode == DiagramDocumentMode.SqlDdl
+            && e.Key is Key.Enter or Key.Return
+            && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            if ((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
+                RunScriptShortcutRequested?.Invoke();
+            else
+                RunStatementShortcutRequested?.Invoke();
+            return;
+        }
         if (_documentMode is not (DiagramDocumentMode.PlantUML or DiagramDocumentMode.SqlDdl)) return;
         if (e.Key == Key.Space && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
@@ -166,7 +222,7 @@ public partial class CodeEditorControl : UserControl
         var text = Editor.Text;
         int offset = Editor.CaretOffset;
         var (repStart, repLen, items) = _documentMode == DiagramDocumentMode.SqlDdl
-            ? SqlDdlAutocompleteEngine.Complete(text, offset, forceTrigger)
+            ? SqlDdlAutocompleteEngine.Complete(text, offset, forceTrigger, _livePgCatalog)
             : PlantUmlAutocompleteEngine.Complete(text, offset, forceTrigger);
         if (items.Count == 0)
         {
@@ -204,27 +260,34 @@ public partial class CodeEditorControl : UserControl
         }
     }
 
-    private sealed class SyntaxColorizer(Func<DiagramDocumentMode> getMode, Func<StudioThemePalette> getPalette)
+    private sealed class SyntaxColorizer(
+        Func<DiagramDocumentMode> getMode,
+        Func<StructuredDataFlavor> getJsonFlavor,
+        Func<StudioThemePalette> getPalette)
         : DocumentColorizingTransformer
     {
         private string _cachedText = string.Empty;
         private DiagramDocumentMode _cachedMode;
+        private StructuredDataFlavor _cachedFlavor;
         private List<HighlightToken> _cachedTokens = [];
 
         protected override void ColorizeLine(DocumentLine line)
         {
             var docText = CurrentContext.Document.Text;
             var mode = getMode();
-            if (!string.Equals(docText, _cachedText, StringComparison.Ordinal) || _cachedMode != mode)
+            var flavor = getJsonFlavor();
+            if (!string.Equals(docText, _cachedText, StringComparison.Ordinal) || _cachedMode != mode || _cachedFlavor != flavor)
             {
                 _cachedText = docText;
                 _cachedMode = mode;
+                _cachedFlavor = flavor;
                 _cachedTokens = mode switch
                 {
                     DiagramDocumentMode.Bpmn or DiagramDocumentMode.Whiteboard => XmlSyntaxHighlighter.Tokenize(docText),
                     DiagramDocumentMode.SqlDdl => SqlDdlSyntaxHighlighter.Tokenize(docText),
                     DiagramDocumentMode.Markdown => MarkdownSyntaxHighlighter.Tokenize(docText),
                     DiagramDocumentMode.Swagger => JsonSyntaxHighlighter.Tokenize(docText),
+                    DiagramDocumentMode.JsonData => StructuredDataSyntaxHighlighter.Tokenize(docText, flavor),
                     _ => PlantUmlSyntaxHighlighter.Tokenize(docText)
                 };
             }

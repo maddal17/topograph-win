@@ -22,7 +22,7 @@
 ## Pending Mac Commits (`035b639..41c65da`)
 
 - [x] `1486a49` (2026-12-20) — Add SQL DDL / DBML Visual Schema Designer and Whiteboard Format Inspector updates *(Iteration 1: 20/20 xUnit, 14/14 `--self-test-ui`, CLI validated)*
-- [ ] `d775b45` (2026-12-23) — Add PG Docker Workbench, EF Core migrations extractor, JSON/HTTP viewer, and streamlined Start screen
+- [x] `d775b45` (2026-12-23) — Add PG Docker Workbench, EF Core migrations extractor, JSON/HTTP viewer, and streamlined Start screen *(Iteration 2: 22/22 xUnit, 15/15 `--self-test-ui`, CLI `validate` JSON/HTTP & `extract-ddl` validated, graceful Docker-absent handling)*
 - [ ] `0c99006` (2026-12-23) — Phase 1: Editor find/replace, workspace search, embedded PlantUML in Markdown, unified menus, and PicoWeb lifecycle
 - [ ] `fc66587` (2026-12-23) — Phase 2: Multi-window sessions, recent workspaces, in-app Manual, and keyboard shortcuts cheat sheet
 - [ ] `75188a5` (2026-12-23) — Phase 3: Extended structured compare (SQL/DBML, OpenAPI, JSON/YAML) and live PG schema diff

@@ -11,7 +11,7 @@ public static class TopographCli
 
     private static readonly HashSet<string> HandledSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "render", "validate", "encode", "templates", "help", "--help", "-h", "--version", "-v"
+        "render", "validate", "encode", "templates", "extract-ddl", "help", "--help", "-h", "--version", "-v"
     };
 
     public static bool ShouldHandle(string[] args) =>
@@ -62,12 +62,21 @@ public static class TopographCli
         public bool JsonOutput { get; set; }
     }
 
+    public sealed class ExtractDdlCommandOptions
+    {
+        public string InputPath { get; set; } = string.Empty;
+        public string? OutputPath { get; set; }
+        public bool Idempotent { get; set; } = true;
+        public bool JsonOutput { get; set; }
+    }
+
     public abstract record CliCommand
     {
         public sealed record Render(RenderCommandOptions Options) : CliCommand;
         public sealed record Validate(ValidateCommandOptions Options) : CliCommand;
         public sealed record Encode(EncodeCommandOptions Options) : CliCommand;
         public sealed record Templates(TemplatesCommandOptions Options) : CliCommand;
+        public sealed record ExtractDdl(ExtractDdlCommandOptions Options) : CliCommand;
         public sealed record Help : CliCommand;
         public sealed record ShowVersion : CliCommand;
     }
@@ -88,6 +97,7 @@ public static class TopographCli
             "validate" => ParseValidate(tail),
             "encode" => ParseEncode(tail),
             "templates" => ParseTemplates(tail),
+            "extract-ddl" => ParseExtractDdl(tail),
             _ => throw new CliParseException($"Unknown subcommand '{args[0]}'. Run `topograph --help` for usage.")
         };
     }
@@ -349,6 +359,46 @@ public static class TopographCli
         return new CliCommand.Templates(opts);
     }
 
+    private static CliCommand ParseExtractDdl(string[] args)
+    {
+        var opts = new ExtractDdlCommandOptions();
+        string? inputPath = null;
+        for (int idx = 0; idx < args.Length; idx++)
+        {
+            var arg = args[idx];
+            switch (arg)
+            {
+                case "-h":
+                case "--help":
+                    return new CliCommand.Help();
+                case "-o":
+                case "--output":
+                    opts.OutputPath = RequireValue(arg, args, ref idx);
+                    break;
+                case "--idempotent":
+                    opts.Idempotent = true;
+                    break;
+                case "--no-idempotent":
+                    opts.Idempotent = false;
+                    break;
+                case "--json":
+                    opts.JsonOutput = true;
+                    break;
+                default:
+                    if (arg.StartsWith('-'))
+                        throw new CliParseException($"Unknown flag '{arg}' for `extract-ddl`.");
+                    if (inputPath is not null)
+                        throw new CliParseException("Only one input path may be specified for `extract-ddl`.");
+                    inputPath = arg;
+                    break;
+            }
+        }
+        if (inputPath is null)
+            throw new CliParseException("Missing input path for `extract-ddl`. Provide a `*ModelSnapshot.cs` file or migrations directory.");
+        opts.InputPath = inputPath;
+        return new CliCommand.ExtractDdl(opts);
+    }
+
     private static string RequireValue(string flag, string[] args, ref int idx)
     {
         if (idx + 1 >= args.Length) throw new CliParseException($"Flag '{flag}' requires a value.");
@@ -437,6 +487,9 @@ public static class TopographCli
 
                 case CliCommand.Render renOpts:
                     return await ExecuteRenderAsync(renOpts.Options, stdinData).ConfigureAwait(false);
+
+                case CliCommand.ExtractDdl ddlOpts:
+                    return ExecuteExtractDdl(ddlOpts.Options);
 
                 default:
                     return 1;
@@ -576,6 +629,32 @@ public static class TopographCli
                 return 0;
             }
 
+            if (mode == DiagramDocumentMode.JsonData)
+            {
+                var flavor = JsonDataSupport.DetectFlavor(docPath, source);
+                if (JsonDataValidator.Validate(source, docPath, flavor) is { } jsonErr)
+                    throw PlantUmlServiceException.FromSyntaxError(jsonErr);
+
+                if (opts.JsonOutput)
+                {
+                    PrintJson(new Dictionary<string, object>
+                    {
+                        ["ok"] = true,
+                        ["valid"] = true,
+                        ["mode"] = "json",
+                        ["flavor"] = flavor.WireValue(),
+                        ["diagramWidth"] = 0,
+                        ["diagramHeight"] = 0,
+                        ["renderDurationMs"] = 0
+                    });
+                }
+                else
+                {
+                    Console.WriteLine($"Valid {flavor.DisplayName()} document");
+                }
+                return 0;
+            }
+
             var result = await service.RenderSvgAsync(source, docPath).ConfigureAwait(false);
             if (result.SyntaxError is { } err)
                 throw PlantUmlServiceException.FromSyntaxError(err);
@@ -595,6 +674,63 @@ public static class TopographCli
             else
             {
                 Console.WriteLine($"Valid diagram ({result.DiagramWidth}x{result.DiagramHeight}, {result.RenderDurationMs} ms)");
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            return HandleError(ex, opts.JsonOutput);
+        }
+    }
+
+    private static int ExecuteExtractDdl(ExtractDdlCommandOptions opts)
+    {
+        try
+        {
+            var inputFull = Path.GetFullPath(opts.InputPath);
+            var result = EfMigrationExtractor.Extract(inputFull, opts.Idempotent);
+            if (!string.IsNullOrEmpty(opts.OutputPath))
+            {
+                var outFull = Path.GetFullPath(opts.OutputPath);
+                var parent = Path.GetDirectoryName(outFull);
+                if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
+                File.WriteAllText(outFull, result.Sql, new UTF8Encoding(false));
+                if (opts.JsonOutput)
+                {
+                    PrintJson(new Dictionary<string, object>
+                    {
+                        ["ok"] = true,
+                        ["outputPath"] = outFull,
+                        ["schemas"] = result.Schemas,
+                        ["tableCount"] = result.TableCount,
+                        ["relationCount"] = result.RelationCount,
+                        ["enumCount"] = result.EnumCount,
+                        ["snapshotCount"] = result.SnapshotCount,
+                        ["warningCount"] = result.Warnings.Count
+                    });
+                }
+                else
+                {
+                    Console.WriteLine($"Extracted PostgreSQL DDL to {outFull} ({result.TableCount} tables, {result.RelationCount} FKs, {result.EnumCount} enums, {result.SnapshotCount} snapshots)");
+                }
+            }
+            else if (opts.JsonOutput)
+            {
+                PrintJson(new Dictionary<string, object>
+                {
+                    ["ok"] = true,
+                    ["schemas"] = result.Schemas,
+                    ["tableCount"] = result.TableCount,
+                    ["relationCount"] = result.RelationCount,
+                    ["enumCount"] = result.EnumCount,
+                    ["snapshotCount"] = result.SnapshotCount,
+                    ["warningCount"] = result.Warnings.Count,
+                    ["sql"] = result.Sql
+                });
+            }
+            else
+            {
+                Console.Write(result.Sql);
             }
             return 0;
         }
@@ -806,7 +942,8 @@ topograph {Version} — Headless PlantUML & BPMN CLI
 
 USAGE:
   topograph render [<file.puml> | -i <path|-> | --code <text>] [options]
-  topograph validate [<file.puml|file.bpmn> | -i <path|-> | --code <text>] [--base-dir <dir>] [--json]
+  topograph validate [<file.puml|file.bpmn|file.sql|file.dbml|file.json> | -i <path|-> | --code <text>] [--base-dir <dir>] [--json]
+  topograph extract-ddl <snapshot-or-dir> [-o <out.sql>] [--idempotent|--no-idempotent] [--json]
   topograph encode [<file.puml> | -i <path|-> | --code <text>] [--json]
   topograph templates [--json]
   topograph --version | --help

@@ -344,6 +344,37 @@
                         </StackPanel>
                     </Border>
 
+                    <Border x:Name="JsonDataActionsCard"
+                            Visibility="Collapsed"
+                            Background="{DynamicResource CardBgBrush}"
+                            BorderBrush="{DynamicResource HairlineBrush}"
+                            BorderThickness="1"
+                            CornerRadius="4"
+                            Padding="10"
+                            Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="DATA ACTIONS" FontFamily="Cascadia Mono, Consolas" FontWeight="Bold" FontSize="10.5" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,8" />
+                            <Grid x:Name="JsonFormatRow" Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Style="{StaticResource BlueprintButtonStyle}" Click="OnJsonPrettyClick" Content="Pretty Format" />
+                                <Button Grid.Column="2" Style="{StaticResource BlueprintButtonStyle}" Click="OnJsonMinifyClick" Content="Minify" />
+                            </Grid>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Button Grid.Column="0" Style="{StaticResource BlueprintButtonStyle}" Click="OnJsonSortKeysClick" Content="Sort Keys" />
+                                <Button x:Name="JsonConvertBtn" Grid.Column="2" Style="{StaticResource AccentButtonStyle}" Click="OnJsonConvertClick" Content="To YAML" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
                     <Border Background="{DynamicResource CardBgBrush}"
                             BorderBrush="{DynamicResource HairlineBrush}"
                             BorderThickness="1"

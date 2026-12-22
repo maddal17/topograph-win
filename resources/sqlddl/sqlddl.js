@@ -619,6 +619,23 @@
         continue;
       }
 
+      // PostgreSQL dollar-quoted block: $$ ... $$ or $tag$ ... $tag$
+      if (ch === '$') {
+        const tagMatch = source.slice(i).match(/^\$[A-Za-z0-9_]*\$/);
+        if (tagMatch) {
+          const tag = tagMatch[0];
+          if (!hasContent) { hasContent = true; startLine = line; }
+          const endIdx = source.indexOf(tag, i + tag.length);
+          const chunk = endIdx >= 0 ? source.slice(i, endIdx + tag.length) : source.slice(i);
+          for (let k = 0; k < chunk.length; k += 1) {
+            if (chunk[k] === '\n') line += 1;
+          }
+          current += chunk;
+          i = endIdx >= 0 ? endIdx + tag.length : len;
+          continue;
+        }
+      }
+
       if (ch === ';') {
         if (current.trim()) {
           stmts.push({ text: current.trim(), line: startLine });
@@ -907,6 +924,19 @@
 
     for (const stmt of stmts) {
       const sql = stmt.text;
+
+      // 0. Unwrap PostgreSQL DO $$ BEGIN ... END $$; blocks so idempotent DDL (CREATE TYPE / ALTER TABLE FK) renders in ER diagram
+      if (/^DO\s+\$[A-Za-z0-9_]*\$/i.test(sql)) {
+        const innerMatch = sql.match(/DO\s+(\$[A-Za-z0-9_]*\$)([\s\S]*)\1/i);
+        if (innerMatch) {
+          const innerBody = innerMatch[2].replace(/\bBEGIN\b/i, '').replace(/\bEXCEPTION\b[\s\S]*$/i, '').replace(/\bEND\b\s*;?\s*$/i, '').trim();
+          const innerStmts = splitSQLStatements(innerBody);
+          for (const ist of innerStmts) {
+            stmts.push({ text: ist.text, line: stmt.line });
+          }
+        }
+        continue;
+      }
 
       // 1. CREATE TYPE ... AS ENUM (...)
       const enumMatch = sql.match(/^CREATE\s+TYPE\s+([A-Za-z0-9_."`\[\]-]+)\s+AS\s+ENUM\s*\(([\s\S]+)\)$/i);

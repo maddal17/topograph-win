@@ -66,6 +66,14 @@ public partial class SettingsWindow : Window
 
         WhiteboardSnapCheck.IsChecked = _vm.WhiteboardSnapToGrid;
 
+        var pg = _vm.PgDockerConfig;
+        PgContainerBox.Text = pg.ContainerName;
+        PgPortBox.Text = pg.Port.ToString();
+        PgUserBox.Text = pg.User;
+        PgDatabaseBox.Text = pg.Database;
+        PgSandboxBox.Text = pg.SandboxDirectory;
+        PgStatusText.Text = _vm.PgDockerStatus.Message;
+
         var diag = PlantUmlRenderService.GetRuntimeDiagnostics();
         SetDiagRow(JavaStatusBadge, JavaResolvedText, diag.JavaPath, required: true);
         SetDiagRow(JarStatusBadge, JarResolvedText, diag.PlantUmlJarPath, required: true);
@@ -120,5 +128,19 @@ public partial class SettingsWindow : Window
     {
         if (_isRefreshing) return;
         _vm.WhiteboardSnapToGrid = WhiteboardSnapCheck.IsChecked == true;
+    }
+
+    private async void OnSavePgSettingsClick(object sender, RoutedEventArgs e)
+    {
+        var cfg = _vm.PgDockerConfig.Clone();
+        if (!string.IsNullOrWhiteSpace(PgContainerBox.Text)) cfg.ContainerName = PgContainerBox.Text.Trim();
+        if (int.TryParse(PgPortBox.Text.Trim(), out int port) && port is >= 1 and <= 65535) cfg.Port = port;
+        if (!string.IsNullOrWhiteSpace(PgUserBox.Text)) cfg.User = PgUserBox.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(PgDatabaseBox.Text)) cfg.Database = PgDatabaseBox.Text.Trim();
+        if (!string.IsNullOrWhiteSpace(PgSandboxBox.Text)) cfg.SandboxDirectory = PgSandboxBox.Text.Trim();
+        _vm.SavePgDockerSettings(cfg);
+        PgStatusText.Text = "Checking Docker…";
+        await _vm.RefreshPgDockerStatusAsync();
+        Dispatcher.Invoke(() => PgStatusText.Text = _vm.PgDockerStatus.Message);
     }
 }

@@ -31,6 +31,9 @@ public partial class MainWindow : Window
     internal Controls.SqlDdlPreviewControl SqlDdlPreviewControl => SqlDdlPreview;
     internal Controls.MarkdownPreviewControl MarkdownPreviewControl => MarkdownPreview;
     internal Controls.SwaggerPreviewControl SwaggerPreviewControl => SwaggerPreview;
+    internal Controls.JsonDataPreviewControl JsonDataPreviewControl => JsonDataPreview;
+    internal Controls.DatabaseNavigatorSidebarControl DatabaseNavigatorControl => DatabaseNavigator;
+    internal Controls.PgWorkbenchResultsControl PgResultsControlPanel => PgResultsControl;
     internal Controls.ComparePreviewControl ComparePreviewControl => ComparePreview;
     internal Controls.WelcomeStartControl WelcomeStartControl => WelcomeStart;
 
@@ -219,14 +222,21 @@ public partial class MainWindow : Window
     private void WireControls()
     {
         SidebarControl.Bind(_vm);
+        DatabaseNavigator.Bind(_vm);
+        DatabaseNavigator.OpenSettingsRequested += () => _vm.OpenSettings();
+        PgResultsControl.Bind(_vm);
         InspectorControl.Bind(_vm);
         WelcomeStart.Bind(_vm);
         _vm.AttachBpmnBridge(BpmnPreview);
         _vm.AttachWhiteboardBridge(WhiteboardPreview);
         _vm.AttachSqlDdlBridge(SqlDdlPreview);
+        _vm.AttachJsonDataBridge(JsonDataPreview);
 
         CodeEditor.TextEdited += text => _vm.UpdateCodeFromEditor(text);
         CodeEditor.CursorPositionChanged += (line, col) => _vm.UpdateCursorPosition(line, col);
+        CodeEditor.SelectionRangeChanged += (start, len) => { _vm.EditorSelectedStart = start; _vm.EditorSelectedLength = len; };
+        CodeEditor.RunStatementShortcutRequested += () => _ = _vm.RunCurrentStatementInPgDockerAsync(explain: false);
+        CodeEditor.RunScriptShortcutRequested += () => _ = _vm.RunActiveSqlInPgDockerAsync(freshDatabase: false);
 
         PlantUmlPreview.ResolveHit = hit => _vm.ResolveDiagramHit(hit);
         PlantUmlPreview.NavigateToLocationRequested += loc => _vm.NavigateToSourceLine(loc.Line, loc.DisplayLabel);
@@ -243,6 +253,11 @@ public partial class MainWindow : Window
         SwaggerPreview.Rendered += (ms, ep, title) => RunOnUi(() => _vm.HandleSwaggerRendered(ms, ep, title));
         SwaggerPreview.ErrorOccurred += (line, msg) => RunOnUi(() => _vm.HandleSwaggerError(line, msg));
         SwaggerPreview.ZoomChangedFromViewport += z => RunOnUi(() => _vm.ZoomPercent = z);
+
+        JsonDataPreview.Rendered += (flv, nodes, ms) => RunOnUi(() => _vm.HandleJsonDataRendered(flv, nodes, ms));
+        JsonDataPreview.ErrorOccurred += err => RunOnUi(() => _vm.HandleJsonDataError(err));
+        JsonDataPreview.CodeChanged += (code, action) => RunOnUi(() => _vm.HandleJsonDataCodeChanged(code, action));
+        JsonDataPreview.CopyTextRequested += (text, label) => RunOnUi(() => _vm.CopyTextWithStatus(text, label));
 
         BpmnPreview.XmlChangedFromCanvas += (xml, w, h, count) => _vm.UpdateCodeFromBpmnCanvas(xml, w, h, count);
         BpmnPreview.Rendered += (w, h, ms, zp, count) => _vm.HandleBpmnRendered(w, h, ms, zp, count);
@@ -315,6 +330,7 @@ public partial class MainWindow : Window
         AddShortcut(Key.D, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.OpenCompareFilePanel());
         AddShortcut(Key.D, ModifierKeys.Control | ModifierKeys.Alt, () => _vm.CompareActiveWithGitHead());
         AddShortcut(Key.G, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.ToggleGitSidebarFromStatusBar());
+        AddShortcut(Key.B, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.ToggleActivityTab(SidebarTab.Database));
         AddShortcut(Key.F11, ModifierKeys.None, () => _vm.ToggleDiagramFullScreen());
         AddShortcut(Key.Escape, ModifierKeys.None, () =>
         {
@@ -356,9 +372,13 @@ public partial class MainWindow : Window
         SetToggleHighlight(ActivityFilesBtn, _vm.IsSidebarVisible && _vm.SidebarTab == SidebarTab.Files);
         SetToggleHighlight(ActivitySearchBtn, false);
         SetToggleHighlight(ActivityGitBtn, _vm.IsSidebarVisible && _vm.SidebarTab == SidebarTab.Git);
+        SetToggleHighlight(ActivityDatabaseBtn, _vm.IsSidebarVisible && _vm.SidebarTab == SidebarTab.Database);
         int gitCount = _vm.IsGitRepository ? _vm.GitWorkingChangesCount : 0;
         ActivityGitBadge.Visibility = gitCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         ActivityGitBadgeText.Text = gitCount.ToString();
+        int dbCount = _vm.PgDockerStatus.ContainerRunning ? _vm.PgDockerStatus.Databases.Count : 0;
+        ActivityDbBadge.Visibility = dbCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ActivityDbBadgeText.Text = dbCount.ToString();
 
         // Top toolbar state
         ActiveFileNameText.Text = hasDoc
@@ -371,8 +391,18 @@ public partial class MainWindow : Window
         bool isSqlDdl = _vm.DocumentMode == DiagramDocumentMode.SqlDdl;
         bool isMarkdown = _vm.DocumentMode == DiagramDocumentMode.Markdown;
         bool isSwagger = _vm.DocumentMode == DiagramDocumentMode.Swagger;
+        bool isJsonData = _vm.DocumentMode == DiagramDocumentMode.JsonData;
         bool isDiagram = _vm.DocumentMode.IsDiagramFormat();
+        bool isSqlConsole = isSqlDdl && _vm.SqlWorkbenchMode == SqlWorkbenchViewMode.Console && !_vm.IsCompareModeActive;
         bool canCompareDiagram = _vm.DocumentMode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn;
+
+        SqlConsoleToolbar.Visibility = (hasDoc && isSqlDdl && !_vm.IsCompareModeActive) ? Visibility.Visible : Visibility.Collapsed;
+        if (isSqlDdl)
+        {
+            SetToggleHighlight(SqlModeErBtn, _vm.SqlWorkbenchMode != SqlWorkbenchViewMode.Console);
+            SetToggleHighlight(SqlModeConsoleBtn, _vm.SqlWorkbenchMode == SqlWorkbenchViewMode.Console);
+            SqlPgDbText.Text = $"DB: {_vm.PgSelectedDatabase}";
+        }
 
         BpmnSimToolbarPanel.Visibility = (hasDoc && _vm.IsDiagramVisible && isBpmn && !_vm.IsCompareModeActive)
             ? Visibility.Visible
@@ -475,6 +505,11 @@ public partial class MainWindow : Window
             RenderStatusText.Text = $"{titlePrefix} \u2022 {_vm.SwaggerEndpointCount} endpoints \u2022 {_vm.RenderDurationMs} ms";
             RenderStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
         }
+        else if (isJsonData)
+        {
+            RenderStatusText.Text = $"{_vm.JsonDataFlavor.DisplayName()} \u2022 {_vm.JsonDataNodeCount} nodes \u2022 {_vm.RenderDurationMs} ms";
+            RenderStatusText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
+        }
         else
         {
             var dimPart = _vm.DiagramPixelWidth > 0 ? $" ({_vm.DiagramPixelWidth}\u00D7{_vm.DiagramPixelHeight})" : string.Empty;
@@ -552,7 +587,49 @@ public partial class MainWindow : Window
         // Update Child Controls
         if (hasDoc)
         {
-            CodeEditor.UpdateState(_vm.SourceCode, _vm.ActiveDocumentIdentity, _vm.DocumentMode, _vm.AppearanceTheme, _vm.SyntaxError?.Line);
+            CodeEditor.UpdateState(
+                _vm.SourceCode,
+                _vm.ActiveDocumentIdentity,
+                _vm.DocumentMode,
+                _vm.AppearanceTheme,
+                _vm.SyntaxError?.Line,
+                _vm.JsonDataFlavor,
+                _vm.PgActiveCatalog,
+                _vm.InsertTextPayload,
+                _vm.InsertTextNonce);
+
+            // Configure PG Results pane inside PreviewContainer
+            bool showPgDrawer = isSqlDdl && !isSqlConsole && _vm.IsPgResultsDrawerVisible && !_vm.IsCompareModeActive;
+            if (isSqlConsole)
+            {
+                MainPreviewHost.Visibility = Visibility.Collapsed;
+                MainPreviewRow.Height = new GridLength(0);
+                PgResultsSplitter.Visibility = Visibility.Collapsed;
+                PgResultsSplitterRow.Height = new GridLength(0);
+                PgResultsControl.ShowDismissButton = false;
+                PgResultsControl.Visibility = Visibility.Visible;
+                PgResultsRow.Height = new GridLength(1, GridUnitType.Star);
+            }
+            else if (showPgDrawer)
+            {
+                MainPreviewHost.Visibility = Visibility.Visible;
+                MainPreviewRow.Height = new GridLength(1, GridUnitType.Star);
+                PgResultsSplitter.Visibility = Visibility.Visible;
+                PgResultsSplitterRow.Height = new GridLength(5);
+                PgResultsControl.ShowDismissButton = true;
+                PgResultsControl.Visibility = Visibility.Visible;
+                PgResultsRow.Height = new GridLength(220);
+            }
+            else
+            {
+                MainPreviewHost.Visibility = Visibility.Visible;
+                MainPreviewRow.Height = new GridLength(1, GridUnitType.Star);
+                PgResultsSplitter.Visibility = Visibility.Collapsed;
+                PgResultsSplitterRow.Height = new GridLength(0);
+                PgResultsControl.Visibility = Visibility.Collapsed;
+                PgResultsRow.Height = new GridLength(0);
+            }
+
             if (_vm.IsCompareModeActive)
             {
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
@@ -561,6 +638,7 @@ public partial class MainWindow : Window
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
+                JsonDataPreview.Visibility = Visibility.Collapsed;
                 CompareHostGrid.Visibility = Visibility.Visible;
 
                 CompareComputingText.Visibility = _vm.IsCompareComputing ? Visibility.Visible : Visibility.Collapsed;
@@ -615,6 +693,7 @@ public partial class MainWindow : Window
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
+                JsonDataPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Visible;
                 BpmnPreview.UpdateState(
                     _vm.BpmnCanvasXml,
@@ -636,6 +715,7 @@ public partial class MainWindow : Window
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
+                JsonDataPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Visible;
                 WhiteboardPreview.UpdateState(
                     _vm.WhiteboardCanvasXml,
@@ -655,16 +735,20 @@ public partial class MainWindow : Window
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
-                SqlDdlPreview.Visibility = Visibility.Visible;
-                SqlDdlPreview.UpdateState(
-                    _vm.SqlDdlCanvasSource,
-                    _vm.SqlDdlImportRevision,
-                    _vm.ActiveDocumentIdentity,
-                    _vm.SqlDdlSyntax,
-                    _vm.ZoomPercent,
-                    _vm.CanvasBackdrop,
-                    _vm.ZoomFitNonce,
-                    _vm.PreviewReloadNonce);
+                JsonDataPreview.Visibility = Visibility.Collapsed;
+                SqlDdlPreview.Visibility = isSqlConsole ? Visibility.Collapsed : Visibility.Visible;
+                if (!isSqlConsole)
+                {
+                    SqlDdlPreview.UpdateState(
+                        _vm.SqlDdlCanvasSource,
+                        _vm.SqlDdlImportRevision,
+                        _vm.ActiveDocumentIdentity,
+                        _vm.SqlDdlSyntax,
+                        _vm.ZoomPercent,
+                        _vm.CanvasBackdrop,
+                        _vm.ZoomFitNonce,
+                        _vm.PreviewReloadNonce);
+                }
             }
             else if (isMarkdown)
             {
@@ -674,6 +758,7 @@ public partial class MainWindow : Window
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
+                JsonDataPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Visible;
                 MarkdownPreview.UpdateState(
                     _vm.SourceCode,
@@ -692,12 +777,32 @@ public partial class MainWindow : Window
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
+                JsonDataPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Visible;
                 SwaggerPreview.UpdateState(
                     _vm.SourceCode,
                     _vm.CurrentFilePath,
                     _vm.ActiveDocumentIdentity,
                     _vm.WebPreviewRevision,
+                    _vm.ZoomPercent,
+                    _vm.CanvasBackdrop,
+                    _vm.PreviewReloadNonce);
+            }
+            else if (isJsonData)
+            {
+                CompareHostGrid.Visibility = Visibility.Collapsed;
+                PlantUmlPreview.Visibility = Visibility.Collapsed;
+                BpmnPreview.Visibility = Visibility.Collapsed;
+                WhiteboardPreview.Visibility = Visibility.Collapsed;
+                SqlDdlPreview.Visibility = Visibility.Collapsed;
+                MarkdownPreview.Visibility = Visibility.Collapsed;
+                SwaggerPreview.Visibility = Visibility.Collapsed;
+                JsonDataPreview.Visibility = Visibility.Visible;
+                JsonDataPreview.UpdateState(
+                    _vm.SourceCode,
+                    _vm.WebPreviewRevision,
+                    _vm.ActiveDocumentIdentity,
+                    _vm.JsonDataFlavor,
                     _vm.ZoomPercent,
                     _vm.CanvasBackdrop,
                     _vm.PreviewReloadNonce);
@@ -710,6 +815,7 @@ public partial class MainWindow : Window
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
+                JsonDataPreview.Visibility = Visibility.Collapsed;
                 PlantUmlPreview.Visibility = Visibility.Visible;
                 PlantUmlPreview.UpdateState(_vm.DisplayedSvg, _vm.ZoomPercent, _vm.CanvasBackdrop, _vm.ZoomFitNonce, _vm.PreviewReloadNonce);
             }
@@ -736,9 +842,12 @@ public partial class MainWindow : Window
                 {
                     DiagramDocumentMode.Bpmn => "MODE:BPMN-2.0",
                     DiagramDocumentMode.Whiteboard => "MODE:DRAW.IO",
-                    DiagramDocumentMode.SqlDdl => _vm.SqlDdlSyntax == SqlSchemaSyntax.Dbml ? "MODE:DBML" : $"MODE:SQL-{_vm.SqlDdlDialect.ShortLabel().ToUpperInvariant()}",
+                    DiagramDocumentMode.SqlDdl => _vm.SqlWorkbenchMode == SqlWorkbenchViewMode.Console
+                        ? "MODE:SQL:CONSOLE"
+                        : (_vm.SqlDdlSyntax == SqlSchemaSyntax.Dbml ? "MODE:DBML" : $"MODE:SQL-{_vm.SqlDdlDialect.ShortLabel().ToUpperInvariant()}"),
                     DiagramDocumentMode.Markdown => "MODE:MARKDOWN",
                     DiagramDocumentMode.Swagger => "MODE:SWAGGER",
+                    DiagramDocumentMode.JsonData => $"MODE:{_vm.JsonDataFlavor.BadgeLabel()}",
                     _ => "MODE:PLANTUML"
                 };
 
@@ -748,6 +857,7 @@ public partial class MainWindow : Window
                 DiagramDocumentMode.Whiteboard when _vm.WhiteboardElementCount > 0 => $"ITEMS:{_vm.WhiteboardElementCount}  |  ",
                 DiagramDocumentMode.Swagger when _vm.SwaggerEndpointCount > 0 => $"ENDPOINTS:{_vm.SwaggerEndpointCount}  |  ",
                 DiagramDocumentMode.Markdown when _vm.MarkdownWordCount > 0 => $"WORDS:{_vm.MarkdownWordCount}  |  ",
+                DiagramDocumentMode.JsonData when _vm.JsonDataNodeCount > 0 => $"NODES:{_vm.JsonDataNodeCount}  |  ",
                 _ => string.Empty
             };
             var pxDim = _vm.DiagramPixelWidth > 0 ? $"{_vm.DiagramPixelWidth}\u00D7{_vm.DiagramPixelHeight}px  |  " : string.Empty;
@@ -850,7 +960,9 @@ public partial class MainWindow : Window
         if (!hasDoc)
         {
             bool s = _vm.IsSidebarVisible;
-            SidebarControl.Visibility = s ? Visibility.Visible : Visibility.Collapsed;
+            bool showDb = s && _vm.SidebarTab == SidebarTab.Database;
+            SidebarControl.Visibility = (s && !showDb) ? Visibility.Visible : Visibility.Collapsed;
+            DatabaseNavigator.Visibility = showDb ? Visibility.Visible : Visibility.Collapsed;
             SidebarCol.MinWidth = s ? 220 : 0;
             SidebarCol.Width = s ? new GridLength(_vm.SidebarWidth) : new GridLength(0);
             Splitter1.Visibility = s ? Visibility.Visible : Visibility.Collapsed;
@@ -875,9 +987,12 @@ public partial class MainWindow : Window
         bool t = !fullScreen && _vm.IsTextVisible;
         bool d = fullScreen || _vm.IsDiagramVisible;
         bool p = !fullScreen && _vm.IsInspectorVisible;
-        bool below = !fullScreen && _vm.DiagramPlacement == DiagramPlacement.Below;
+        bool isSqlConsoleMode = _vm.DocumentMode == DiagramDocumentMode.SqlDdl && _vm.SqlWorkbenchMode == SqlWorkbenchViewMode.Console && !_vm.IsCompareModeActive;
+        bool below = !fullScreen && (_vm.DiagramPlacement == DiagramPlacement.Below || isSqlConsoleMode);
 
-        SidebarControl.Visibility = sPane ? Visibility.Visible : Visibility.Collapsed;
+        bool showDbNav = sPane && _vm.SidebarTab == SidebarTab.Database;
+        SidebarControl.Visibility = (sPane && !showDbNav) ? Visibility.Visible : Visibility.Collapsed;
+        DatabaseNavigator.Visibility = showDbNav ? Visibility.Visible : Visibility.Collapsed;
         SidebarCol.MinWidth = sPane ? 220 : 0;
         SidebarCol.Width = sPane ? new GridLength(_vm.SidebarWidth) : new GridLength(0);
         bool showS1 = sPane && (t || d || p);
@@ -1077,7 +1192,17 @@ public partial class MainWindow : Window
     private void OnMenuNewBlankWhiteboardClick(object sender, RoutedEventArgs e) => _vm.CreateBlankWhiteboardDiagram();
     private void OnMenuNewBlankSqlDdlClick(object sender, RoutedEventArgs e) => _vm.CreateBlankSqlDdlDiagram();
     private void OnMenuNewBlankDbmlClick(object sender, RoutedEventArgs e) => _vm.CreateBlankDbmlDiagram();
+    private void OnMenuNewBlankSqlConsoleClick(object sender, RoutedEventArgs e) => _vm.CreateBlankSqlConsole();
+    private void OnMenuNewBlankJsonClick(object sender, RoutedEventArgs e) => _vm.CreateBlankJsonDocument();
+    private void OnMenuNewBlankHttpClick(object sender, RoutedEventArgs e) => _vm.CreateBlankHttpDocument();
     private void OnMenuNewBlankMarkdownClick(object sender, RoutedEventArgs e) => _vm.CreateBlankMarkdownDocument();
+    private void OnMenuImportEfClick(object sender, RoutedEventArgs e) => _vm.ImportEfMigrationsDialog();
+    private void OnSqlRunStatementClick(object sender, RoutedEventArgs e) => _ = _vm.RunCurrentStatementInPgDockerAsync(explain: false);
+    private void OnSqlExplainClick(object sender, RoutedEventArgs e) => _ = _vm.RunCurrentStatementInPgDockerAsync(explain: true);
+    private void OnSqlRunScriptClick(object sender, RoutedEventArgs e) => _ = _vm.RunActiveSqlInPgDockerAsync(freshDatabase: false);
+    private void OnSqlModeErClick(object sender, RoutedEventArgs e) => _vm.SqlWorkbenchMode = SqlWorkbenchViewMode.ErDiagram;
+    private void OnSqlModeConsoleClick(object sender, RoutedEventArgs e) => _vm.SqlWorkbenchMode = SqlWorkbenchViewMode.Console;
+    private void OnActivityDatabaseClick(object sender, RoutedEventArgs e) => _vm.ToggleActivityTab(SidebarTab.Database);
     private void OnSettingsClick(object sender, RoutedEventArgs e) => _vm.OpenSettings();
     private void OnMenuNewInFolderClick(object sender, RoutedEventArgs e) => _vm.CreateNewDiagramInFolder();
     private void OnMenuManageTemplatesClick(object sender, RoutedEventArgs e) => _vm.OpenTemplateManager();

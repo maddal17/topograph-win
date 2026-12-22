@@ -9,6 +9,7 @@ public enum WorkspaceFileKind
     SqlDdl,
     Markdown,
     Swagger,
+    JsonData,
     TextDocument,
     Other
 }
@@ -22,7 +23,8 @@ public enum WorkspaceFileTypeFilter
     Whiteboard,
     SqlDdl,
     Markdown,
-    Swagger
+    Swagger,
+    JsonData
 }
 
 public static class WorkspaceFileTypeFilterExtensions
@@ -37,6 +39,7 @@ public static class WorkspaceFileTypeFilterExtensions
         WorkspaceFileTypeFilter.SqlDdl => "SQL",
         WorkspaceFileTypeFilter.Markdown => "MD",
         WorkspaceFileTypeFilter.Swagger => "API",
+        WorkspaceFileTypeFilter.JsonData => "JSON",
         _ => "All"
     };
 
@@ -50,6 +53,7 @@ public static class WorkspaceFileTypeFilterExtensions
         WorkspaceFileTypeFilter.SqlDdl => "SQL DDL / DBML (.sql / .ddl / .dbml)",
         WorkspaceFileTypeFilter.Markdown => "Markdown (.md)",
         WorkspaceFileTypeFilter.Swagger => "Swagger / OpenAPI",
+        WorkspaceFileTypeFilter.JsonData => "JSON / Data (.json / .yaml / .http / .toml)",
         _ => "All Files"
     };
 
@@ -66,6 +70,7 @@ public static class WorkspaceFileTypeFilterExtensions
             WorkspaceFileTypeFilter.SqlDdl => node.Kind == WorkspaceFileKind.SqlDdl,
             WorkspaceFileTypeFilter.Markdown => node.Kind == WorkspaceFileKind.Markdown,
             WorkspaceFileTypeFilter.Swagger => node.Kind == WorkspaceFileKind.Swagger,
+            WorkspaceFileTypeFilter.JsonData => node.Kind == WorkspaceFileKind.JsonData,
             _ => true
         };
     }
@@ -93,8 +98,9 @@ public sealed record FileTreeNode(
     public bool IsSqlDdlFile => Kind == WorkspaceFileKind.SqlDdl;
     public bool IsMarkdownFile => Kind == WorkspaceFileKind.Markdown;
     public bool IsSwaggerFile => Kind == WorkspaceFileKind.Swagger;
+    public bool IsJsonDataFile => Kind == WorkspaceFileKind.JsonData;
     public bool IsDiagramFile => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.SqlDdl;
-    public bool IsEditableText => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.SqlDdl or WorkspaceFileKind.Markdown or WorkspaceFileKind.Swagger or WorkspaceFileKind.TextDocument;
+    public bool IsEditableText => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.SqlDdl or WorkspaceFileKind.Markdown or WorkspaceFileKind.Swagger or WorkspaceFileKind.JsonData or WorkspaceFileKind.TextDocument;
 }
 
 public sealed record WorkspaceScanResult(
@@ -138,6 +144,7 @@ public static class WorkspaceScanner
     public static readonly HashSet<string> BpmnExtensions = BpmnSupport.BpmnExtensions;
     public static readonly HashSet<string> WhiteboardExtensions = WhiteboardSupport.Extensions;
     public static readonly HashSet<string> SqlDdlExtensions = SqlDdlSupport.Extensions;
+    public static readonly HashSet<string> JsonDataExtensions = JsonDataSupport.AllExtensions;
 
     public static readonly HashSet<string> MarkdownExtensions = BpmnSupport.MarkdownExtensions;
     public static readonly HashSet<string> SwaggerExtensions = BpmnSupport.SwaggerExtensions;
@@ -184,6 +191,8 @@ public static class WorkspaceScanner
                 return WorkspaceFileKind.Swagger;
             }
         }
+        if (JsonDataSupport.AllExtensions.Contains(ext) || JsonDataSupport.IsJsonDataDotfile(path))
+            return WorkspaceFileKind.JsonData;
         if (TextDocumentExtensions.Contains(ext)) return WorkspaceFileKind.TextDocument;
         return WorkspaceFileKind.Other;
     }

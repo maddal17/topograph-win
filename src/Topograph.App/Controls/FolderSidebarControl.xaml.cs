@@ -161,6 +161,7 @@ public partial class FolderSidebarControl : UserControl
                 DiagramDocumentMode.SqlDdl => "⊞",
                 DiagramDocumentMode.Markdown => "M↓",
                 DiagramDocumentMode.Swagger => "{}",
+                DiagramDocumentMode.JsonData => "[]",
                 _ => "◈"
             };
             var iconBlock = new TextBlock
@@ -177,6 +178,7 @@ public partial class FolderSidebarControl : UserControl
                 DiagramDocumentMode.Whiteboard => "AccentAmberBrush",
                 DiagramDocumentMode.SqlDdl => "AccentNominalBrush",
                 DiagramDocumentMode.Swagger => "AccentNominalBrush",
+                DiagramDocumentMode.JsonData => "AccentAmberBrush",
                 _ => "AccentBrush"
             });
             DockPanel.SetDock(iconBlock, Dock.Left);
@@ -416,6 +418,7 @@ public partial class FolderSidebarControl : UserControl
             WorkspaceFileKind.SqlDdl => "⊞",
             WorkspaceFileKind.Markdown => "M↓",
             WorkspaceFileKind.Swagger => "{}",
+            WorkspaceFileKind.JsonData => "[]",
             WorkspaceFileKind.TextDocument => "▤",
             _ => "·"
         };
@@ -436,6 +439,7 @@ public partial class FolderSidebarControl : UserControl
             WorkspaceFileKind.SqlDdl => "AccentNominalBrush",
             WorkspaceFileKind.Markdown => "AccentBrush",
             WorkspaceFileKind.Swagger => "AccentNominalBrush",
+            WorkspaceFileKind.JsonData => "AccentAmberBrush",
             _ => "SecondaryTextBrush"
         });
         DockPanel.SetDock(iconText, Dock.Left);
@@ -617,6 +621,22 @@ public partial class FolderSidebarControl : UserControl
         var blankMarkdown = new MenuItem { Header = "Blank Markdown (.md)" };
         blankMarkdown.Click += (_, _) => _vm.CreateBlankMarkdownDocument();
         menu.Items.Add(blankMarkdown);
+
+        var blankSqlConsole = new MenuItem { Header = "SQL Query Console (.sql)" };
+        blankSqlConsole.Click += (_, _) => _vm.CreateBlankSqlConsole();
+        menu.Items.Add(blankSqlConsole);
+
+        var blankJson = new MenuItem { Header = "Blank JSON Document (.json)" };
+        blankJson.Click += (_, _) => _vm.CreateBlankJsonDocument();
+        menu.Items.Add(blankJson);
+
+        var blankHttp = new MenuItem { Header = "Blank HTTP Requests (.http)" };
+        blankHttp.Click += (_, _) => _vm.CreateBlankHttpDocument();
+        menu.Items.Add(blankHttp);
+
+        var importEf = new MenuItem { Header = "Import EF Core Migrations…" };
+        importEf.Click += (_, _) => _vm.ImportEfMigrationsDialog();
+        menu.Items.Add(importEf);
 
         if (_vm.WorkspaceFolderPath is not null)
         {

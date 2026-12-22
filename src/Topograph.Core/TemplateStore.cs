@@ -20,6 +20,8 @@ public enum DiagramKind
     SqlDdl,
     Dbml,
     Markdown,
+    JsonData,
+    HttpRequest,
     Custom
 }
 
@@ -42,6 +44,8 @@ public static class DiagramKindExtensions
         DiagramKind.SqlDdl => "SQL DDL",
         DiagramKind.Dbml => "DBML",
         DiagramKind.Markdown => "Markdown",
+        DiagramKind.JsonData => "JSON / Data",
+        DiagramKind.HttpRequest => "HTTP / REST",
         _ => "Custom"
     };
 
@@ -51,6 +55,7 @@ public static class DiagramKindExtensions
         DiagramKind.Whiteboard => DiagramDocumentMode.Whiteboard,
         DiagramKind.SqlDdl or DiagramKind.Dbml => DiagramDocumentMode.SqlDdl,
         DiagramKind.Markdown => DiagramDocumentMode.Markdown,
+        DiagramKind.JsonData or DiagramKind.HttpRequest => DiagramDocumentMode.JsonData,
         _ => DiagramDocumentMode.PlantUML
     };
 
@@ -61,6 +66,8 @@ public static class DiagramKindExtensions
         DiagramKind.SqlDdl => "sql",
         DiagramKind.Dbml => "dbml",
         DiagramKind.Markdown => "md",
+        DiagramKind.JsonData => "json",
+        DiagramKind.HttpRequest => "http",
         _ => "puml"
     };
 
@@ -81,6 +88,8 @@ public static class DiagramKindExtensions
         DiagramKind.SqlDdl => "schema",
         DiagramKind.Dbml => "schema",
         DiagramKind.Markdown => "document",
+        DiagramKind.JsonData => "data",
+        DiagramKind.HttpRequest => "requests",
         _ => "diagram"
     };
 }
@@ -751,7 +760,9 @@ Gateway -> Worker : Enqueue Job
 
         new DiagramTemplate("whiteboard-architecture", "System Architecture Whiteboard", DiagramKind.Whiteboard, WhiteboardSupport.StarterArchitectureXml, isBuiltIn: true),
         new DiagramTemplate("sql-ddl-ecommerce", "SQL DDL Schema", DiagramKind.SqlDdl, SqlDdlSupport.StarterEcommerceSqlDdl, isBuiltIn: true),
-        new DiagramTemplate("dbml-schema", "DBML Schema", DiagramKind.Dbml, SqlDdlSupport.StarterEcommerceDbml, isBuiltIn: true)
+        new DiagramTemplate("dbml-schema", "DBML Schema", DiagramKind.Dbml, SqlDdlSupport.StarterEcommerceDbml, isBuiltIn: true),
+        new DiagramTemplate("json-sample", "JSON Document", DiagramKind.JsonData, JsonDataSupport.StarterJson, isBuiltIn: true),
+        new DiagramTemplate("http-requests", "HTTP Requests (.http)", DiagramKind.HttpRequest, JsonDataSupport.StarterHttpRequests, isBuiltIn: true)
     ];
 
     public List<DiagramTemplate> LoadTemplates()

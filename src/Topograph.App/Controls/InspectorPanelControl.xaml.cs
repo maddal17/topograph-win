@@ -42,7 +42,9 @@ public partial class InspectorPanelControl : UserControl
                 or nameof(StudioViewModel.CompareLayoutDriftPx)
                 or nameof(StudioViewModel.MarkdownWordCount)
                 or nameof(StudioViewModel.SwaggerEndpointCount)
-                or nameof(StudioViewModel.SwaggerSpecTitle))
+                or nameof(StudioViewModel.SwaggerSpecTitle)
+                or nameof(StudioViewModel.JsonDataFlavor)
+                or nameof(StudioViewModel.JsonDataNodeCount))
             {
                 RunOnUi(RefreshUI);
             }
@@ -85,12 +87,28 @@ public partial class InspectorPanelControl : UserControl
             return;
         }
         SqlDdlInspector.Visibility = Visibility.Collapsed;
-        if (_vm.DocumentMode is DiagramDocumentMode.Markdown or DiagramDocumentMode.Swagger)
+        if (_vm.DocumentMode is DiagramDocumentMode.Markdown or DiagramDocumentMode.Swagger or DiagramDocumentMode.JsonData)
         {
             PlantUmlInspectorGrid.Visibility = Visibility.Collapsed;
             BpmnInspectorGrid.Visibility = Visibility.Collapsed;
             WhiteboardInspectorGrid.Visibility = Visibility.Collapsed;
             WebDocInspectorGrid.Visibility = Visibility.Visible;
+            if (_vm.DocumentMode == DiagramDocumentMode.JsonData)
+            {
+                var flv = _vm.JsonDataFlavor;
+                WebDocHeaderTitle.Text = $"{flv.BadgeLabel()} // DATA";
+                WebDocFormatText.Text = flv.DisplayName();
+                WebDocSpecRow.Visibility = Visibility.Collapsed;
+                WebDocMetricLabel.Text = "Nodes";
+                WebDocMetricValue.Text = _vm.JsonDataNodeCount.ToString(CultureInfo.InvariantCulture);
+                WebDocZoomText.Text = $"{_vm.ZoomPercent}%";
+                bool canTransform = flv.SupportsJsonFormatting() || flv == StructuredDataFlavor.Yaml;
+                JsonDataActionsCard.Visibility = canTransform ? Visibility.Visible : Visibility.Collapsed;
+                JsonFormatRow.Visibility = flv.SupportsJsonFormatting() ? Visibility.Visible : Visibility.Collapsed;
+                JsonConvertBtn.Content = flv == StructuredDataFlavor.Yaml ? "To JSON" : "To YAML";
+                return;
+            }
+            JsonDataActionsCard.Visibility = Visibility.Collapsed;
             bool isSwagger = _vm.DocumentMode == DiagramDocumentMode.Swagger;
             WebDocHeaderTitle.Text = isSwagger ? "SWAGGER // OPENAPI" : "MARKDOWN // READER";
             WebDocFormatText.Text = isSwagger ? "OpenAPI Spec" : "GitHub Markdown";
@@ -759,6 +777,10 @@ public partial class InspectorPanelControl : UserControl
     private void OnExportJpegClick(object sender, RoutedEventArgs e) => _vm?.OpenExportJpegSheet();
     private void OnToggleSourceEditorClick(object sender, RoutedEventArgs e) => _vm?.ToggleTextPane();
     private void OnReloadWebDocClick(object sender, RoutedEventArgs e) => _vm?.ReloadDiagramPreview();
+    private void OnJsonPrettyClick(object sender, RoutedEventArgs e) => _vm?.RunJsonDataAction("format");
+    private void OnJsonMinifyClick(object sender, RoutedEventArgs e) => _vm?.RunJsonDataAction("minify");
+    private void OnJsonSortKeysClick(object sender, RoutedEventArgs e) => _vm?.RunJsonDataAction("sortKeys");
+    private void OnJsonConvertClick(object sender, RoutedEventArgs e) => _vm?.RunJsonDataAction("convertFormat");
     private void OnWhiteboardSnapChanged(object sender, RoutedEventArgs e)
     {
         if (_isRefreshing || _vm is null) return;

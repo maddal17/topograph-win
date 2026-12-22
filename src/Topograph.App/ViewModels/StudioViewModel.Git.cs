@@ -9,7 +9,8 @@ namespace Topograph.App.ViewModels;
 public enum SidebarTab
 {
     Files,
-    Git
+    Git,
+    Database
 }
 
 public enum GitHistoryScope
