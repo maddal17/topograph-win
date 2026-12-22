@@ -10,5 +10,7 @@
     <Product>Topograph</Product>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <RollForward>LatestMajor</RollForward>
+    <!-- .NET 10 SourceLink GitHub task rejects 64-char SHA-256 git commit hashes -->
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
 </Project>
