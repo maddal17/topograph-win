@@ -4,24 +4,39 @@ $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = Split-Path -Parent $ScriptDir
 $Solution = Join-Path $RepoRoot "Topograph.sln"
 $DistDir = Join-Path $RepoRoot "dist\Topograph-win-x64"
+$CliDistDir = Join-Path $DistDir "cli"
 $ZipPath = Join-Path $RepoRoot "dist\Topograph-win-x64.zip"
 
+$DotnetExe = if ($env:DOTNET_EXE -and (Test-Path $env:DOTNET_EXE)) {
+    $env:DOTNET_EXE
+} elseif (Test-Path (Join-Path $HOME ".dotnet\dotnet.exe")) {
+    Join-Path $HOME ".dotnet\dotnet.exe"
+} else {
+    "dotnet"
+}
+
+Write-Host "Using dotnet: $DotnetExe"
+
 Write-Host "[1/4] Running Core xUnit tests..."
-dotnet test $Solution -c Release
+& $DotnetExe test $Solution -c Release
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "[2/4] Publishing Topograph.App & Topograph CLI (win-x64 self-contained)..."
 if (Test-Path $DistDir) { Remove-Item -Recurse -Force $DistDir }
 New-Item -ItemType Directory -Force -Path (Join-Path $DistDir "Resources") | Out-Null
+New-Item -ItemType Directory -Force -Path $CliDistDir | Out-Null
 
-dotnet publish (Join-Path $RepoRoot "src\Topograph.App\Topograph.App.csproj") `
+& $DotnetExe publish (Join-Path $RepoRoot "src\Topograph.App\Topograph.App.csproj") `
     -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=false `
     -o $DistDir
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-dotnet publish (Join-Path $RepoRoot "src\Topograph.Cli\Topograph.Cli.csproj") `
+& $DotnetExe publish (Join-Path $RepoRoot "src\Topograph.Cli\Topograph.Cli.csproj") `
     -c Release -r win-x64 --self-contained true `
     -p:PublishSingleFile=false `
-    -o $DistDir
+    -o $CliDistDir
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "[3/4] Bundling plantuml.jar..."
 $JarTarget = Join-Path $DistDir "Resources\plantuml.jar"
