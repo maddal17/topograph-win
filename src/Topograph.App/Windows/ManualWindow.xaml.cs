@@ -39,7 +39,13 @@ public partial class ManualWindow : Window
             else if (_filteredChapters.Count > 0)
                 ChaptersListBox.SelectedIndex = 0;
         };
-        Closed += (_, _) => _embedCts?.Cancel();
+        Closed += (_, _) =>
+        {
+            _embedCts?.Cancel();
+            _embedCts?.Dispose();
+            _embedCts = null;
+            ChapterPreview.DisposeWebView();
+        };
     }
 
     public bool SelectChapter(string chapterId)

@@ -118,7 +118,7 @@
                 <Separator />
                 <MenuItem x:Name="MenuToggleSidebar" Header="Toggle _Files Sidebar" InputGestureText="Ctrl+B" IsCheckable="True" Click="OnToggleSidebarClick" />
                 <MenuItem Header="Toggle _Search Sidebar" InputGestureText="Ctrl+Shift+F" Click="OnEditFindInWorkspaceClick" />
-                <MenuItem Header="Toggle _Database Navigator" InputGestureText="Ctrl+Shift+B" Click="OnActivityDatabaseClick" />
+                <MenuItem Header="Toggle _Database Navigator" InputGestureText="Ctrl+Shift+D" Click="OnActivityDatabaseClick" />
                 <MenuItem x:Name="MenuToggleText" Header="Toggle _Text Pane" InputGestureText="Ctrl+1" IsCheckable="True" Click="OnToggleTextClick" />
                 <MenuItem x:Name="MenuToggleDiagram" Header="Toggle _Diagram Pane" InputGestureText="Ctrl+2" IsCheckable="True" Click="OnToggleDiagramClick" />
                 <MenuItem x:Name="MenuToggleParams" Header="Toggle _Params Pane" InputGestureText="Ctrl+3" IsCheckable="True" Click="OnToggleParamsClick" />
@@ -226,7 +226,7 @@
                         Click="OnCompareToolbarClick"
                         Content="Compare ▾"
                         Margin="0,0,8,0"
-                        ToolTip="Compare two diagrams with overlay diff highlighting (Ctrl+Shift+D)" />
+                        ToolTip="Compare two documents (Ctrl+Alt+Shift+D)" />
 
                 <!-- Export -->
                 <Button x:Name="ExportJpegPrimaryButton" Style="{StaticResource AccentButtonStyle}" Click="OnMenuExportJpegClick" Content="Export JPEG…" />
@@ -371,7 +371,7 @@
                                     Height="32"
                                     Padding="0"
                                     Click="OnActivityDatabaseClick"
-                                    ToolTip="Database Navigator — Local PostgreSQL (Ctrl+Shift+B)">
+                                    ToolTip="Database Navigator — Local PostgreSQL (Ctrl+Shift+D)">
                                 <TextBlock Text="⛁" FontSize="15" />
                             </Button>
                             <Border x:Name="ActivityDbBadge"

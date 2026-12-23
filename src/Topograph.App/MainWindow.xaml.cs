@@ -375,12 +375,11 @@ public partial class MainWindow : Window
         AddShortcut(Key.OemQuestion, ModifierKeys.Control | ModifierKeys.Alt, () => _vm.ApplyEditorUtility(EditorTextUtilityAction.ToggleComment));
         AddShortcut(Key.W, ModifierKeys.Control, () => _vm.CloseActiveTab());
         AddShortcut(Key.W, ModifierKeys.Control | ModifierKeys.Shift, Close);
+        AddShortcut(Key.D, ModifierKeys.Control | ModifierKeys.Shift, () => _vm.ToggleActivityTab(SidebarTab.Database));
         AddShortcut(Key.B, ModifierKeys.Control | ModifierKeys.Shift, () =>
         {
             if (_vm.DocumentMode == DiagramDocumentMode.Markdown && _vm.IsTextVisible)
                 _vm.ApplyMarkdownFormat(MarkdownFormatAction.Bold);
-            else
-                _vm.ToggleActivityTab(SidebarTab.Database);
         });
         AddShortcut(Key.F, ModifierKeys.Control, () => CodeEditor.OpenFind(showReplace: false));
         AddShortcut(Key.H, ModifierKeys.Control, () => CodeEditor.OpenFind(showReplace: true));
@@ -483,7 +482,9 @@ public partial class MainWindow : Window
         CompareToolbarButton.SetResourceReference(Control.ForegroundProperty, _vm.IsCompareModeActive ? "AccentBrush" : "PrimaryTextBrush");
 
         ExportJpegPrimaryButton.Visibility = (hasDoc && isDiagram) ? Visibility.Visible : Visibility.Collapsed;
-        ExportMoreButton.Visibility = (hasDoc && isDiagram) ? Visibility.Visible : Visibility.Collapsed;
+        ExportMoreButton.Visibility = (hasDoc && (isDiagram || isMarkdown)) ? Visibility.Visible : Visibility.Collapsed;
+        ExportMoreButton.Content = isMarkdown ? "Export \u25BE" : "\u25BE";
+        ExportMoreButton.ToolTip = isMarkdown ? "Export Markdown (PDF / HTML)" : "More Export Formats";
 
         // Menu enabled states
         bool hasFolder = _vm.WorkspaceFolderPath is not null;
@@ -1521,19 +1522,31 @@ public partial class MainWindow : Window
     private void OnExportMoreClick(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu();
-        var copy = new MenuItem { Header = "Copy High-Res JPEG to Clipboard" };
-        copy.Click += (_, _) => _ = _vm.CopyJpegToClipboardAsync();
-        menu.Items.Add(copy);
-        menu.Items.Add(new Separator());
-        var jpeg = new MenuItem { Header = "Export High-Res JPEG\u2026" };
-        jpeg.Click += (_, _) => _vm.OpenExportJpegSheet();
-        menu.Items.Add(jpeg);
-        var png = new MenuItem { Header = "Export PNG (2\u00D7)\u2026" };
-        png.Click += (_, _) => _ = _vm.ExportPngWithDialogAsync();
-        menu.Items.Add(png);
-        var svg = new MenuItem { Header = "Export Vector SVG\u2026" };
-        svg.Click += (_, _) => _ = _vm.ExportSvgWithDialogAsync();
-        menu.Items.Add(svg);
+        if (_vm.DocumentMode == DiagramDocumentMode.Markdown)
+        {
+            var pdf = new MenuItem { Header = "Export Markdown as PDF\u2026" };
+            pdf.Click += (_, _) => _vm.RequestExportMarkdownPdf();
+            menu.Items.Add(pdf);
+            var html = new MenuItem { Header = "Export Markdown as Standalone HTML\u2026" };
+            html.Click += (_, _) => _vm.RequestExportMarkdownHtml();
+            menu.Items.Add(html);
+        }
+        else
+        {
+            var copy = new MenuItem { Header = "Copy High-Res JPEG to Clipboard" };
+            copy.Click += (_, _) => _ = _vm.CopyJpegToClipboardAsync();
+            menu.Items.Add(copy);
+            menu.Items.Add(new Separator());
+            var jpeg = new MenuItem { Header = "Export High-Res JPEG\u2026" };
+            jpeg.Click += (_, _) => _vm.OpenExportJpegSheet();
+            menu.Items.Add(jpeg);
+            var png = new MenuItem { Header = "Export PNG (2\u00D7)\u2026" };
+            png.Click += (_, _) => _ = _vm.ExportPngWithDialogAsync();
+            menu.Items.Add(png);
+            var svg = new MenuItem { Header = "Export Vector SVG\u2026" };
+            svg.Click += (_, _) => _ = _vm.ExportSvgWithDialogAsync();
+            menu.Items.Add(svg);
+        }
 
         menu.PlacementTarget = ExportMoreButton;
         menu.IsOpen = true;
@@ -1543,7 +1556,7 @@ public partial class MainWindow : Window
     {
         MessageBox.Show(
             this,
-            "Topograph 2.0.0\nSystems & Process Drafting Workbench for PlantUML and BPMN 2.0\n\nRequires Java (OpenJDK 17+), Graphviz, and Microsoft Edge WebView2 Runtime.",
+            "Topograph 2.0.0\nSystems & Process Drafting Workbench for PlantUML, BPMN 2.0, Whiteboard, SQL DDL/DBML, Markdown, OpenAPI/Swagger, and JSON/YAML/HTTP.\n\nRequires Java (OpenJDK 17+), Graphviz, and Microsoft Edge WebView2 Runtime.",
             "About Topograph",
             MessageBoxButton.OK,
             MessageBoxImage.Information);
@@ -1588,7 +1601,7 @@ public partial class MainWindow : Window
     private void ShowCompareSourceMenu(FrameworkElement target)
     {
         var menu = new ContextMenu();
-        var fileItem = new MenuItem { Header = "Compare with File\u2026 (Ctrl+Shift+D)" };
+        var fileItem = new MenuItem { Header = "Compare with File\u2026 (Ctrl+Alt+Shift+D)" };
         fileItem.Click += (_, _) => _vm.OpenCompareFilePanel();
         menu.Items.Add(fileItem);
 

@@ -46,7 +46,7 @@ public partial class ShortcutsWindow : Window
         new("View & Layout", "Actual Size (100%) / Fit", "Ctrl+0 / Ctrl+9"),
         new("View & Layout", "Navigate Back / Forward", "Alt+Left / Alt+Right"),
         new("Git, Compare & SQL", "Source Control (Git)", "Ctrl+Shift+G"),
-        new("Git, Compare & SQL", "Database Navigator (PG)", "Ctrl+Shift+B"),
+        new("Git, Compare & SQL", "Database Navigator (PG)", "Ctrl+Shift+D"),
         new("Git, Compare & SQL", "Compare with File", "Ctrl+Alt+Shift+D"),
         new("Git, Compare & SQL", "Compare with Git HEAD", "Ctrl+Alt+D"),
         new("Git, Compare & SQL", "Run SQL Statement", "Ctrl+Enter"),

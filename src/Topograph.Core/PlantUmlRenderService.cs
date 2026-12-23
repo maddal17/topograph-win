@@ -5,10 +5,7 @@ using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.Formats.Jpeg;
-using SixLabors.ImageSharp.PixelFormats;
-using SixLabors.ImageSharp.Processing;
+using SkiaSharp;
 
 namespace Topograph.Core;
 
@@ -446,12 +443,14 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
 
         try
         {
-            var info = Image.Identify(pngData);
-            if (info.Width <= 0 || info.Height <= 0)
+            using var ms = new MemoryStream(pngData, writable: false);
+            using var codec = SKCodec.Create(ms)
+                ?? throw PlantUmlServiceException.ExportError("Unable to decode rendered PNG raster.");
+            if (codec.Info.Width <= 0 || codec.Info.Height <= 0)
             {
                 throw PlantUmlServiceException.ExportError("Rendered image has zero dimensions.");
             }
-            return new PngExportResult(pngData, info.Width, info.Height, effectiveDpi);
+            return new PngExportResult(pngData, codec.Info.Width, codec.Info.Height, effectiveDpi);
         }
         catch (PlantUmlServiceException)
         {
@@ -652,34 +651,37 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
     {
         try
         {
-            using var sourceImg = Image.Load<Rgba32>(pngData);
-            int width = sourceImg.Width;
-            int height = sourceImg.Height;
+            using var sourceBitmap = SKBitmap.Decode(pngData)
+                ?? throw PlantUmlServiceException.ExportError("Failed to decode rendered PNG image.");
+            int width = sourceBitmap.Width;
+            int height = sourceBitmap.Height;
             if (width <= 0 || height <= 0)
             {
                 throw PlantUmlServiceException.ExportError("Rendered image has zero dimensions.");
             }
 
             var (r, g, b) = ParseHexRgb(backgroundColorHex);
-            var bgColor = new Rgb24(r, g, b);
-
-            using var opaqueCanvas = new Image<Rgb24>(width, height, bgColor);
-            opaqueCanvas.Mutate(ctx => ctx.DrawImage(sourceImg, 1.0f));
-
-            opaqueCanvas.Metadata.HorizontalResolution = dpi;
-            opaqueCanvas.Metadata.VerticalResolution = dpi;
-            opaqueCanvas.Metadata.ResolutionUnits = SixLabors.ImageSharp.Metadata.PixelResolutionUnit.PixelsPerInch;
+            var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
+            using var surface = SKSurface.Create(info)
+                ?? throw PlantUmlServiceException.ExportError("Failed to create Skia surface for JPEG export.");
+            using var sourceImage = SKImage.FromBitmap(sourceBitmap);
+            surface.Canvas.Clear(new SKColor(r, g, b, 255));
+            surface.Canvas.DrawImage(sourceImage, 0, 0, SKSamplingOptions.Default);
+            surface.Canvas.Flush();
 
             int q = Math.Clamp((int)Math.Round(Math.Clamp(quality, 0.5, 1.0) * 100.0), 50, 100);
-            var encoder = new JpegEncoder
-            {
-                Quality = q,
-                ColorType = JpegEncodingColor.YCbCrRatio444
-            };
+            using var snapshot = surface.Snapshot();
+            using var pixmap = snapshot.PeekPixels()
+                ?? throw PlantUmlServiceException.ExportError("Failed to read pixels for JPEG encoding.");
+            var jpegOptions = new SKJpegEncoderOptions(
+                q,
+                SKJpegEncoderDownsample.Downsample444,
+                SKJpegEncoderAlphaOption.Ignore);
+            using var encoded = pixmap.Encode(jpegOptions)
+                ?? throw PlantUmlServiceException.ExportError("Failed to encode JPEG image.");
 
-            using var ms = new MemoryStream();
-            opaqueCanvas.Save(ms, encoder);
-            return new JpegExportResult(ms.ToArray(), width, height, dpi);
+            var jpegBytes = PatchJpegJfifDpi(encoded.ToArray(), dpi);
+            return new JpegExportResult(jpegBytes, width, height, dpi);
         }
         catch (PlantUmlServiceException)
         {
@@ -689,6 +691,136 @@ public sealed partial class PlantUmlRenderService : IAsyncDisposable
         {
             throw PlantUmlServiceException.ExportError($"Failed to composite opaque RGB JPEG: {ex.Message}");
         }
+    }
+
+    private static byte[] PatchJpegJfifDpi(byte[] jpegData, int dpi)
+    {
+        ushort clampedDpi = (ushort)Math.Clamp(dpi, 1, ushort.MaxValue);
+        byte dpiHi = (byte)(clampedDpi >> 8);
+        byte dpiLo = (byte)(clampedDpi & 0xFF);
+
+        if (jpegData.Length < 2 || jpegData[0] != 0xFF || jpegData[1] != 0xD8)
+            return jpegData;
+
+        int pos = 2;
+        while (pos + 1 < jpegData.Length)
+        {
+            if (jpegData[pos] != 0xFF)
+                break;
+
+            while (pos < jpegData.Length && jpegData[pos] == 0xFF)
+                pos++;
+            if (pos >= jpegData.Length)
+                break;
+
+            byte marker = jpegData[pos];
+            pos++;
+
+            if (marker == 0xDA || marker == 0xD9) // SOS or EOI
+                break;
+
+            if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8))
+                continue;
+
+            if (pos + 1 >= jpegData.Length)
+                break;
+
+            int segLen = (jpegData[pos] << 8) | jpegData[pos + 1];
+            if (segLen < 2 || pos + segLen > jpegData.Length)
+                break;
+
+            if (marker == 0xE0
+                && segLen >= 16
+                && jpegData[pos + 2] == (byte)'J'
+                && jpegData[pos + 3] == (byte)'F'
+                && jpegData[pos + 4] == (byte)'I'
+                && jpegData[pos + 5] == (byte)'F'
+                && jpegData[pos + 6] == 0x00)
+            {
+                jpegData[pos + 9] = 1; // units: pixels per inch (DPI)
+                jpegData[pos + 10] = dpiHi;
+                jpegData[pos + 11] = dpiLo;
+                jpegData[pos + 12] = dpiHi;
+                jpegData[pos + 13] = dpiLo;
+                return jpegData;
+            }
+
+            pos += segLen;
+        }
+
+        // No JFIF APP0 segment found before SOS — insert one right after SOI
+        ReadOnlySpan<byte> app0 =
+        [
+            0xFF, 0xE0, 0x00, 0x10,
+            (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0x00,
+            0x01, 0x01, // version 1.1
+            0x01,       // units: DPI
+            dpiHi, dpiLo,
+            dpiHi, dpiLo,
+            0x00, 0x00  // no thumbnail
+        ];
+
+        var patched = new byte[jpegData.Length + app0.Length];
+        patched[0] = jpegData[0];
+        patched[1] = jpegData[1];
+        app0.CopyTo(patched.AsSpan(2));
+        jpegData.AsSpan(2).CopyTo(patched.AsSpan(2 + app0.Length));
+        return patched;
+    }
+
+    public static bool TryReadJpegJfifDpi(byte[] jpegData, out int xDpi, out int yDpi)
+    {
+        xDpi = 0;
+        yDpi = 0;
+        if (jpegData.Length < 2 || jpegData[0] != 0xFF || jpegData[1] != 0xD8)
+            return false;
+
+        int pos = 2;
+        while (pos + 1 < jpegData.Length)
+        {
+            if (jpegData[pos] != 0xFF)
+                return false;
+
+            while (pos < jpegData.Length && jpegData[pos] == 0xFF)
+                pos++;
+            if (pos >= jpegData.Length)
+                return false;
+
+            byte marker = jpegData[pos];
+            pos++;
+
+            if (marker == 0xDA || marker == 0xD9) // SOS or EOI
+                return false;
+
+            if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8))
+                continue;
+
+            if (pos + 1 >= jpegData.Length)
+                return false;
+
+            int segLen = (jpegData[pos] << 8) | jpegData[pos + 1];
+            if (segLen < 2 || pos + segLen > jpegData.Length)
+                return false;
+
+            if (marker == 0xE0
+                && segLen >= 16
+                && jpegData[pos + 2] == (byte)'J'
+                && jpegData[pos + 3] == (byte)'F'
+                && jpegData[pos + 4] == (byte)'I'
+                && jpegData[pos + 5] == (byte)'F'
+                && jpegData[pos + 6] == 0x00)
+            {
+                if (jpegData[pos + 9] != 1)
+                    return false;
+                xDpi = (jpegData[pos + 10] << 8) | jpegData[pos + 11];
+                yDpi = (jpegData[pos + 12] << 8) | jpegData[pos + 13];
+                return true;
+            }
+
+            pos += segLen;
+        }
+
+        return false;
     }
 
     private static (byte R, byte G, byte B) ParseHexRgb(string? hex)

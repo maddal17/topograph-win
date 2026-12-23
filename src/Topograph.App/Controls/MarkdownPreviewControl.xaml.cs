@@ -160,6 +160,12 @@ public partial class MarkdownPreviewControl : UserControl
         return int.TryParse(res?.Trim(), out int count) ? count : 0;
     }
 
+    public void DisposeWebView()
+    {
+        _isLoaded = false;
+        try { WebView.Dispose(); } catch { }
+    }
+
     public async Task<bool> ExportPdfAsync(string outputPath)
     {
         if (!_isLoaded || WebView.CoreWebView2 is null)

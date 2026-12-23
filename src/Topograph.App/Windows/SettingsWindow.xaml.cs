@@ -132,15 +132,30 @@ public partial class SettingsWindow : Window
 
     private async void OnSavePgSettingsClick(object sender, RoutedEventArgs e)
     {
-        var cfg = _vm.PgDockerConfig.Clone();
-        if (!string.IsNullOrWhiteSpace(PgContainerBox.Text)) cfg.ContainerName = PgContainerBox.Text.Trim();
-        if (int.TryParse(PgPortBox.Text.Trim(), out int port) && port is >= 1 and <= 65535) cfg.Port = port;
-        if (!string.IsNullOrWhiteSpace(PgUserBox.Text)) cfg.User = PgUserBox.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(PgDatabaseBox.Text)) cfg.Database = PgDatabaseBox.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(PgSandboxBox.Text)) cfg.SandboxDirectory = PgSandboxBox.Text.Trim();
-        _vm.SavePgDockerSettings(cfg);
-        PgStatusText.Text = "Checking Docker…";
-        await _vm.RefreshPgDockerStatusAsync();
-        Dispatcher.Invoke(() => PgStatusText.Text = _vm.PgDockerStatus.Message);
+        try
+        {
+            var cfg = _vm.PgDockerConfig.Clone();
+            if (!string.IsNullOrWhiteSpace(PgContainerBox.Text)) cfg.ContainerName = PgContainerBox.Text.Trim();
+            if (int.TryParse(PgPortBox.Text.Trim(), out int port) && port is >= 1 and <= 65535) cfg.Port = port;
+            if (!string.IsNullOrWhiteSpace(PgUserBox.Text)) cfg.User = PgUserBox.Text.Trim();
+            if (!string.IsNullOrWhiteSpace(PgDatabaseBox.Text)) cfg.Database = PgDatabaseBox.Text.Trim();
+            if (!string.IsNullOrWhiteSpace(PgSandboxBox.Text)) cfg.SandboxDirectory = PgSandboxBox.Text.Trim();
+            _vm.SavePgDockerSettings(cfg);
+            PgStatusText.Text = "Checking Docker…";
+            await _vm.RefreshPgDockerStatusAsync();
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                if (IsLoaded)
+                    PgStatusText.Text = _vm.PgDockerStatus.Message;
+            });
+        }
+        catch (Exception ex)
+        {
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                if (IsLoaded)
+                    PgStatusText.Text = $"Docker check failed: {ex.Message}";
+            });
+        }
     }
 }

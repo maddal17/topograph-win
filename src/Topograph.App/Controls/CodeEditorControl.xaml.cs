@@ -65,7 +65,40 @@ public partial class CodeEditorControl : UserControl
         Editor.TextArea.KeyDown += OnTextAreaKeyDown;
         Editor.TextArea.TextEntered += OnTextAreaTextEntered;
 
+        // Remove AvalonEdit's built-in Ctrl+D (DeleteLine) so Topograph's Ctrl+D Duplicate Line works reliably
+        RemoveBuiltInDeleteLineBinding();
+
         ApplyTheme(_theme);
+    }
+
+    private void RemoveBuiltInDeleteLineBinding()
+    {
+        var bindings = Editor.TextArea.DefaultInputHandler.Editing.InputBindings;
+        var toRemove = bindings
+            .OfType<KeyBinding>()
+            .Where(kb => kb.Key == Key.D
+                && kb.Modifiers == ModifierKeys.Control
+                && kb.Command == ICSharpCode.AvalonEdit.AvalonEditCommands.DeleteLine)
+            .ToList();
+        foreach (var kb in toRemove)
+        {
+            bindings.Remove(kb);
+        }
+    }
+
+    internal bool HasBuiltInCtrlDDeleteLineBinding()
+    {
+        foreach (var b in Editor.TextArea.DefaultInputHandler.Editing.InputBindings)
+        {
+            if (b is KeyBinding kb
+                && kb.Key == Key.D
+                && kb.Modifiers == ModifierKeys.Control
+                && kb.Command == ICSharpCode.AvalonEdit.AvalonEditCommands.DeleteLine)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     public void UpdateState(

@@ -1116,7 +1116,9 @@ internal static class UiSelfTestRunner
                 var pdfHeader = File.ReadAllBytes(tempPdf);
                 AssertTrue(pdfHeader.Length > 100 && Encoding.ASCII.GetString(pdfHeader, 0, 5) == "%PDF-", "Exported PDF missing %PDF- header");
 
-                // 5) Live Editor Ergonomics (DuplicateLine, ToggleComment, MoveDown, MoveUp, Indent, Dedent)
+                // 5) Live Editor Ergonomics (DuplicateLine, ToggleComment, MoveDown, MoveUp, Indent, Dedent) & Ctrl+D unbinding
+                AssertTrue(!window.CodeEditorPanel.HasBuiltInCtrlDDeleteLineBinding(),
+                    "AvalonEdit built-in Ctrl+D DeleteLine binding must be removed");
                 window.CodeEditorPanel.ApplyEditorUtility(EditorTextUtilityAction.DuplicateLine);
                 await PumpDispatcherAsync(50);
                 window.CodeEditorPanel.ApplyEditorUtility(EditorTextUtilityAction.ToggleComment);

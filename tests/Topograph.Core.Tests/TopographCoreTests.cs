@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
+using SkiaSharp;
 using Topograph.Core;
 using Xunit;
 
@@ -316,10 +315,15 @@ public class TopographCoreTests
         Assert.Equal(0xD8, jpeg.JpegData[1]);
         Assert.InRange(jpeg.PixelWidth, 1300, 1500);
 
-        using var decoded = Image.Load<Rgba32>(jpeg.JpegData);
-        Assert.Equal(jpeg.EffectiveDpi, (int)Math.Round(decoded.Metadata.HorizontalResolution));
-        var corner = decoded[0, 0];
-        Assert.True(corner.R >= 248 && corner.G >= 248 && corner.B >= 248);
+        Assert.True(PlantUmlRenderService.TryReadJpegJfifDpi(jpeg.JpegData, out int xDpi, out int yDpi));
+        Assert.Equal(jpeg.EffectiveDpi, xDpi);
+        Assert.Equal(jpeg.EffectiveDpi, yDpi);
+        using var decoded = SKBitmap.Decode(jpeg.JpegData);
+        Assert.NotNull(decoded);
+        Assert.Equal(jpeg.PixelWidth, decoded!.Width);
+        Assert.Equal(jpeg.PixelHeight, decoded.Height);
+        var corner = decoded.GetPixel(0, 0);
+        Assert.True(corner.Red >= 248 && corner.Green >= 248 && corner.Blue >= 248);
 
         var tempDir = Path.Combine(Path.GetTempPath(), $"TopographCliTests-{Guid.NewGuid()}");
         Directory.CreateDirectory(tempDir);
@@ -345,6 +349,40 @@ public class TopographCoreTests
         {
             Directory.Delete(tempDir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void CompositePngToJpeg_FlattensTransparencyAndEmbedsJfifDpi()
+    {
+        var info = new SKImageInfo(16, 16, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using var surface = SKSurface.Create(info);
+        Assert.NotNull(surface);
+        surface!.Canvas.Clear(SKColors.Transparent);
+        using var paint = new SKPaint { Color = new SKColor(0xEF, 0x44, 0x44, 0xFF) };
+        surface.Canvas.DrawRect(7, 7, 2, 2, paint);
+        using var snapshot = surface.Snapshot();
+        using var pngEncoded = snapshot.Encode(SKEncodedImageFormat.Png, 100);
+        Assert.NotNull(pngEncoded);
+
+        var result = PlantUmlRenderService.CompositePngToJpeg(pngEncoded!.ToArray(), 0.92, "#1E293B", 300);
+
+        Assert.True(result.JpegData.Length > 200);
+        Assert.Equal(0xFF, result.JpegData[0]);
+        Assert.Equal(0xD8, result.JpegData[1]);
+        Assert.Equal(16, result.PixelWidth);
+        Assert.Equal(16, result.PixelHeight);
+        Assert.Equal(300, result.EffectiveDpi);
+
+        Assert.True(PlantUmlRenderService.TryReadJpegJfifDpi(result.JpegData, out int xDpi, out int yDpi));
+        Assert.Equal(300, xDpi);
+        Assert.Equal(300, yDpi);
+
+        using var decoded = SKBitmap.Decode(result.JpegData);
+        Assert.NotNull(decoded);
+        var corner = decoded!.GetPixel(0, 0);
+        Assert.InRange(corner.Red, 0x1E - 8, 0x1E + 8);
+        Assert.InRange(corner.Green, 0x29 - 8, 0x29 + 8);
+        Assert.InRange(corner.Blue, 0x3B - 8, 0x3B + 8);
     }
 
     [Fact]

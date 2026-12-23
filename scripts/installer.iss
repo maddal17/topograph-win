@@ -54,14 +54,21 @@ Root: HKCR; Subkey: "Topograph.BpmnDiagram\shell\open\command"; ValueType: strin
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   OldPath: string;
+  CliDir: string;
+  NewPath: string;
 begin
   if (CurStep = ssPostInstall) and WizardIsTaskSelected('addtopath') then
   begin
+    CliDir := ExpandConstant('{app}\cli');
     if RegQueryStringValue(HKEY_LOCAL_MACHINE, 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'Path', OldPath) then
     begin
-      if Pos(Lowercase(ExpandConstant('{app}')), Lowercase(OldPath)) = 0 then
+      if Pos(Lowercase(CliDir), Lowercase(OldPath)) = 0 then
       begin
-        RegWriteStringValue(HKEY_LOCAL_MACHINE, 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'Path', OldPath + ';' + ExpandConstant('{app}'));
+        if (Length(OldPath) > 0) and (OldPath[Length(OldPath)] <> ';') then
+          NewPath := OldPath + ';' + CliDir
+        else
+          NewPath := OldPath + CliDir;
+        RegWriteExpandStringValue(HKEY_LOCAL_MACHINE, 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment', 'Path', NewPath);
       end;
     end;
   end;

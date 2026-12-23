@@ -23,7 +23,7 @@ Native **Windows** systems & process drafting studio for **PlantUML**, **BPMN 2.
 ## Repository Layout
 
 - `src/Topograph.App/` — Native Windows WPF app (`.NET 10 WPF` + `WebView2` + `AvalonEdit`).
-- `src/Topograph.Core/` — Portable core engine (`Topograph.Core`, `SixLabors.ImageSharp`).
+- `src/Topograph.Core/` — Portable core engine (`Topograph.Core`, `SkiaSharp`).
 - `src/Topograph.Cli/` — Headless `topograph.exe` CLI.
 - `tests/Topograph.Core.Tests/` — Core & CLI xUnit test suite.
 - `resources/` — Bundled offline WebView2 assets (`bpmn/`, `compare/`, `drawio/`, `json/`, `manual/`, `markdown/`, `plantuml/`, `sqlddl/`, `swagger/`).

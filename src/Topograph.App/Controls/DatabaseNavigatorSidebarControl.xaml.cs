@@ -199,28 +199,49 @@ public partial class DatabaseNavigatorSidebarControl : UserControl
     private async void OnRefreshClick(object sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        _vm.ReloadLocalPgProfiles();
-        await _vm.RefreshPgDockerStatusAsync();
+        try
+        {
+            _vm.ReloadLocalPgProfiles();
+            await _vm.RefreshPgDockerStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            _vm.ShowTransientStatus($"PG refresh failed: {ex.Message}", isWarning: true);
+        }
     }
 
     private async void OnStartStopClick(object sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        if (_vm.PgDockerStatus.ContainerRunning)
-            await _vm.StopPgDockerAsync();
-        else if (_vm.PgDockerStatus.DaemonRunning)
-            await _vm.StartPgDockerAsync();
-        else
-            await _vm.RefreshPgDockerStatusAsync();
+        try
+        {
+            if (_vm.PgDockerStatus.ContainerRunning)
+                await _vm.StopPgDockerAsync();
+            else if (_vm.PgDockerStatus.DaemonRunning)
+                await _vm.StartPgDockerAsync();
+            else
+                await _vm.RefreshPgDockerStatusAsync();
+        }
+        catch (Exception ex)
+        {
+            _vm.ShowTransientStatus($"PG action failed: {ex.Message}", isWarning: true);
+        }
     }
 
     private void OnNewSqlConsoleClick(object sender, RoutedEventArgs e) => _vm?.CreateBlankSqlConsole();
     private async void OnLoadSchemaClick(object sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        if (!string.IsNullOrWhiteSpace(DatabaseCombo.Text))
-            _vm.PgSelectedDatabase = DatabaseCombo.Text.Trim();
-        await _vm.RefreshPgCatalogAsync();
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(DatabaseCombo.Text))
+                _vm.PgSelectedDatabase = DatabaseCombo.Text.Trim();
+            await _vm.RefreshPgCatalogAsync();
+        }
+        catch (Exception ex)
+        {
+            _vm.ShowTransientStatus($"Schema load failed: {ex.Message}", isWarning: true);
+        }
     }
 
     private void OnDatabaseSelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -245,14 +266,28 @@ public partial class DatabaseNavigatorSidebarControl : UserControl
     private async void OnVisualizeDbAsErClick(object sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        var db = !string.IsNullOrWhiteSpace(DatabaseCombo.Text) ? DatabaseCombo.Text.Trim() : _vm.PgSelectedDatabase;
-        await _vm.VisualizePgSchemaAsErAsync(db);
+        try
+        {
+            var db = !string.IsNullOrWhiteSpace(DatabaseCombo.Text) ? DatabaseCombo.Text.Trim() : _vm.PgSelectedDatabase;
+            await _vm.VisualizePgSchemaAsErAsync(db);
+        }
+        catch (Exception ex)
+        {
+            _vm.ShowTransientStatus($"ER visualization failed: {ex.Message}", isWarning: true);
+        }
     }
 
     private async void OnDiffDbVsActiveSqlClick(object sender, RoutedEventArgs e)
     {
         if (_vm is null) return;
-        var db = !string.IsNullOrWhiteSpace(DatabaseCombo.Text) ? DatabaseCombo.Text.Trim() : _vm.PgSelectedDatabase;
-        await _vm.DiffActiveSqlAgainstPgDatabaseAsync(db);
+        try
+        {
+            var db = !string.IsNullOrWhiteSpace(DatabaseCombo.Text) ? DatabaseCombo.Text.Trim() : _vm.PgSelectedDatabase;
+            await _vm.DiffActiveSqlAgainstPgDatabaseAsync(db);
+        }
+        catch (Exception ex)
+        {
+            _vm.ShowTransientStatus($"PG schema diff failed: {ex.Message}", isWarning: true);
+        }
     }
 }

@@ -101,7 +101,7 @@ public partial class CommandPaletteWindow : Window
             new("view.sidebar.files", "Toggle Files Sidebar", "View", null, "Ctrl+B", true, () => vm.ToggleActivityTab(SidebarTab.Files)),
             new("view.sidebar.search", "Toggle Search Sidebar", "View", null, "Ctrl+Shift+F", true, () => vm.ToggleActivityTab(SidebarTab.Search)),
             new("view.sidebar.git", "Toggle Source Control Sidebar", "View", null, "Ctrl+Shift+G", true, () => vm.ToggleActivityTab(SidebarTab.Git)),
-            new("view.sidebar.db", "Toggle Database Navigator", "View", null, "Ctrl+Shift+B", true, () => vm.ToggleActivityTab(SidebarTab.Database)),
+            new("view.sidebar.db", "Toggle Database Navigator", "View", null, "Ctrl+Shift+D", true, () => vm.ToggleActivityTab(SidebarTab.Database)),
             new("view.pane.text", "Toggle Code Editor Pane", "View", null, "Ctrl+1", true, vm.ToggleTextPane),
             new("view.pane.preview", "Toggle Preview Pane", "View", null, "Ctrl+2", true, vm.ToggleDiagramPane),
             new("view.pane.inspector", "Toggle Inspector Pane", "View", null, "Ctrl+3", true, vm.ToggleParamsPane),
