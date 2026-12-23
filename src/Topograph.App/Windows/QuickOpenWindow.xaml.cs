@@ -51,6 +51,7 @@ public partial class QuickOpenWindow : Window
         {
             WorkspaceFileKind.PlantUML => "PUML",
             WorkspaceFileKind.Bpmn => "BPMN",
+            WorkspaceFileKind.Mermaid => "MMD",
             WorkspaceFileKind.Whiteboard => "DRAW",
             WorkspaceFileKind.SqlDdl => "SQL",
             WorkspaceFileKind.Markdown => "MD",

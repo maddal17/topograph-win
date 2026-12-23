@@ -11,7 +11,7 @@ public static class TopographCli
 
     private static readonly HashSet<string> HandledSubcommands = new(StringComparer.OrdinalIgnoreCase)
     {
-        "render", "validate", "encode", "templates", "extract-ddl", "help", "--help", "-h", "--version", "-v"
+        "render", "validate", "encode", "templates", "extract-ddl", "diff", "promote", "provenance", "impact", "mcp", "help", "--help", "-h", "--version", "-v"
     };
 
     public static bool ShouldHandle(string[] args) =>
@@ -72,6 +72,38 @@ public static class TopographCli
         public bool JsonOutput { get; set; }
     }
 
+    public sealed class DiffCommandOptions
+    {
+        public string BasePath { get; set; } = string.Empty;
+        public string TargetPath { get; set; } = string.Empty;
+        public string OutputFormat { get; set; } = "markdown";
+        public bool JsonOutput { get; set; }
+    }
+
+    public sealed class PromoteCommandOptions
+    {
+        public List<string> Paths { get; set; } = [];
+        public string? WorkspacePath { get; set; }
+        public string? Message { get; set; }
+        public bool CreateCommit { get; set; } = true;
+        public bool JsonOutput { get; set; }
+    }
+
+    public sealed class ProvenanceCommandOptions
+    {
+        public string Path { get; set; } = string.Empty;
+        public string? WorkspacePath { get; set; }
+        public int Limit { get; set; } = 15;
+        public bool JsonOutput { get; set; }
+    }
+
+    public sealed class ImpactCommandOptions
+    {
+        public string WorkspacePath { get; set; } = string.Empty;
+        public string? FocusFile { get; set; }
+        public bool JsonOutput { get; set; }
+    }
+
     public abstract record CliCommand
     {
         public sealed record Render(RenderCommandOptions Options) : CliCommand;
@@ -79,6 +111,11 @@ public static class TopographCli
         public sealed record Encode(EncodeCommandOptions Options) : CliCommand;
         public sealed record Templates(TemplatesCommandOptions Options) : CliCommand;
         public sealed record ExtractDdl(ExtractDdlCommandOptions Options) : CliCommand;
+        public sealed record Diff(DiffCommandOptions Options) : CliCommand;
+        public sealed record Promote(PromoteCommandOptions Options) : CliCommand;
+        public sealed record Provenance(ProvenanceCommandOptions Options) : CliCommand;
+        public sealed record Impact(ImpactCommandOptions Options) : CliCommand;
+        public sealed record Mcp : CliCommand;
         public sealed record Help : CliCommand;
         public sealed record ShowVersion : CliCommand;
     }
@@ -100,6 +137,11 @@ public static class TopographCli
             "encode" => ParseEncode(tail),
             "templates" => ParseTemplates(tail),
             "extract-ddl" => ParseExtractDdl(tail),
+            "diff" => ParseDiff(tail),
+            "promote" => ParsePromote(tail),
+            "provenance" => ParseProvenance(tail),
+            "impact" => ParseImpact(tail),
+            "mcp" => new CliCommand.Mcp(),
             _ => throw new CliParseException($"Unknown subcommand '{args[0]}'. Run `topograph --help` for usage.")
         };
     }
@@ -408,6 +450,141 @@ public static class TopographCli
         return new CliCommand.ExtractDdl(opts);
     }
 
+    private static CliCommand ParseDiff(string[] args)
+    {
+        var positionals = new List<string>();
+        var opts = new DiffCommandOptions();
+        for (int idx = 0; idx < args.Length; idx++)
+        {
+            var arg = args[idx];
+            switch (arg)
+            {
+                case "-h":
+                case "--help":
+                    return new CliCommand.Help();
+                case "--format":
+                case "-f":
+                    opts.OutputFormat = RequireValue(arg, args, ref idx).ToLowerInvariant();
+                    break;
+                case "--json":
+                    opts.JsonOutput = true;
+                    opts.OutputFormat = "json";
+                    break;
+                default:
+                    if (arg.StartsWith('-')) throw new CliParseException($"Unknown flag '{arg}' for `diff`.");
+                    positionals.Add(arg);
+                    break;
+            }
+        }
+        if (positionals.Count != 2)
+            throw new CliParseException("Usage: topograph diff <base> <target> [--format json|markdown] [--json]");
+        opts.BasePath = positionals[0];
+        opts.TargetPath = positionals[1];
+        return new CliCommand.Diff(opts);
+    }
+
+    private static CliCommand ParsePromote(string[] args)
+    {
+        var opts = new PromoteCommandOptions();
+        for (int idx = 0; idx < args.Length; idx++)
+        {
+            var arg = args[idx];
+            switch (arg)
+            {
+                case "-h":
+                case "--help":
+                    return new CliCommand.Help();
+                case "--workspace":
+                case "-w":
+                    opts.WorkspacePath = RequireValue(arg, args, ref idx);
+                    break;
+                case "--message":
+                case "-m":
+                    opts.Message = RequireValue(arg, args, ref idx);
+                    break;
+                case "--no-commit":
+                    opts.CreateCommit = false;
+                    break;
+                case "--json":
+                    opts.JsonOutput = true;
+                    break;
+                default:
+                    if (arg.StartsWith('-')) throw new CliParseException($"Unknown flag '{arg}' for `promote`.");
+                    opts.Paths.Add(arg);
+                    break;
+            }
+        }
+        if (opts.Paths.Count == 0)
+            throw new CliParseException("Usage: topograph promote <sandbox-file-or-dir>... [--workspace <dir>] [--message <msg>] [--no-commit] [--json]");
+        return new CliCommand.Promote(opts);
+    }
+
+    private static CliCommand ParseProvenance(string[] args)
+    {
+        var opts = new ProvenanceCommandOptions();
+        string? path = null;
+        for (int idx = 0; idx < args.Length; idx++)
+        {
+            var arg = args[idx];
+            switch (arg)
+            {
+                case "-h":
+                case "--help":
+                    return new CliCommand.Help();
+                case "--workspace":
+                case "-w":
+                    opts.WorkspacePath = RequireValue(arg, args, ref idx);
+                    break;
+                case "--limit":
+                case "-n":
+                    if (int.TryParse(RequireValue(arg, args, ref idx), out var l)) opts.Limit = Math.Max(1, l);
+                    break;
+                case "--json":
+                    opts.JsonOutput = true;
+                    break;
+                default:
+                    if (arg.StartsWith('-')) throw new CliParseException($"Unknown flag '{arg}' for `provenance`.");
+                    path = arg;
+                    break;
+            }
+        }
+        if (path is null)
+            throw new CliParseException("Usage: topograph provenance <file-or-dir> [--workspace <dir>] [--limit N] [--json]");
+        opts.Path = path;
+        return new CliCommand.Provenance(opts);
+    }
+
+    private static CliCommand ParseImpact(string[] args)
+    {
+        var opts = new ImpactCommandOptions();
+        string? wsPath = null;
+        for (int idx = 0; idx < args.Length; idx++)
+        {
+            var arg = args[idx];
+            switch (arg)
+            {
+                case "-h":
+                case "--help":
+                    return new CliCommand.Help();
+                case "--file":
+                case "-f":
+                    opts.FocusFile = RequireValue(arg, args, ref idx);
+                    break;
+                case "--json":
+                    opts.JsonOutput = true;
+                    break;
+                default:
+                    if (arg.StartsWith('-')) throw new CliParseException($"Unknown flag '{arg}' for `impact`.");
+                    wsPath = arg;
+                    break;
+            }
+        }
+        if (wsPath is null)
+            throw new CliParseException("Usage: topograph impact <workspace-dir> [--file <rel-path>] [--json]");
+        opts.WorkspacePath = wsPath;
+        return new CliCommand.Impact(opts);
+    }
+
     private static string RequireValue(string flag, string[] args, ref int idx)
     {
         if (idx + 1 >= args.Length) throw new CliParseException($"Flag '{flag}' requires a value.");
@@ -499,6 +676,24 @@ public static class TopographCli
 
                 case CliCommand.ExtractDdl ddlOpts:
                     return ExecuteExtractDdl(ddlOpts.Options);
+
+                case CliCommand.Diff diffOpts:
+                    return ExecuteDiff(diffOpts.Options);
+
+                case CliCommand.Promote promoteOpts:
+                    return ExecutePromote(promoteOpts.Options);
+
+                case CliCommand.Provenance provOpts:
+                    return ExecuteProvenance(provOpts.Options);
+
+                case CliCommand.Impact impactOpts:
+                    return ExecuteImpact(impactOpts.Options);
+
+                case CliCommand.Mcp:
+                {
+                    await using var server = new TopographMcpServer();
+                    return await server.RunStdioAsync().ConfigureAwait(false);
+                }
 
                 default:
                     return 1;
@@ -618,6 +813,19 @@ public static class TopographCli
                     ["ok"] = true, ["valid"] = true, ["mode"] = "bpmn",
                     ["diagramWidth"] = 0, ["diagramHeight"] = 0, ["renderDurationMs"] = 0
                 }, "Valid BPMN 2.0 XML document");
+            }
+
+            if (mode == DiagramDocumentMode.Mermaid)
+            {
+                if (MermaidValidator.Validate(source) is { } mmdErr)
+                    throw PlantUmlServiceException.FromSyntaxError(mmdErr);
+                var diagType = MermaidSupport.DetectDiagramType(source) ?? "mermaid";
+                return FinishWithOptionalLint(new Dictionary<string, object>
+                {
+                    ["ok"] = true, ["valid"] = true, ["mode"] = "mermaid",
+                    ["diagramType"] = diagType,
+                    ["diagramWidth"] = 0, ["diagramHeight"] = 0, ["renderDurationMs"] = 0
+                }, $"Valid Mermaid diagram ({diagType})");
             }
 
             if (mode == DiagramDocumentMode.Whiteboard)
@@ -743,6 +951,148 @@ public static class TopographCli
             else
             {
                 Console.Write(result.Sql);
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            return HandleError(ex, opts.JsonOutput);
+        }
+    }
+
+    private static int ExecuteDiff(DiffCommandOptions opts)
+    {
+        try
+        {
+            var res = TopographDiffRunner.DiffFiles(Path.GetFullPath(opts.BasePath), Path.GetFullPath(opts.TargetPath));
+            if (opts.JsonOutput || opts.OutputFormat == "json")
+            {
+                var payload = res.ToDictionary();
+                payload["ok"] = true;
+                Console.WriteLine(JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            else
+            {
+                Console.Write(res.ToMarkdown());
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            return HandleError(ex, opts.JsonOutput);
+        }
+    }
+
+    private static int ExecutePromote(PromoteCommandOptions opts)
+    {
+        try
+        {
+            var wsFull = string.IsNullOrEmpty(opts.WorkspacePath) ? Environment.CurrentDirectory : Path.GetFullPath(opts.WorkspacePath);
+            var (cfg, _) = TopographLintConfig.Load(wsFull);
+            var resolvedPaths = opts.Paths.Select(p => Path.IsPathRooted(p) ? Path.GetFullPath(p) : Path.GetFullPath(Path.Combine(wsFull, p))).ToList();
+            var result = GitService.PromoteSandboxFiles(resolvedPaths, wsFull, cfg.SandboxFolderName, opts.Message, opts.CreateCommit);
+            if (opts.JsonOutput)
+            {
+                var payload = new Dictionary<string, object?>
+                {
+                    ["ok"] = true,
+                    ["promotedCount"] = result.PromotedFiles.Count,
+                    ["promotedFiles"] = result.PromotedFiles.Select(p => new Dictionary<string, object?>
+                    {
+                        ["from"] = p.SourceRelativePath,
+                        ["to"] = p.DestinationRelativePath,
+                        ["module"] = p.ModuleName,
+                        ["replacedExistingBaseline"] = p.ReplacedExistingBaseline
+                    }).ToList(),
+                    ["warnings"] = result.SafeWarnings
+                };
+                if (result.CommitHash is not null) payload["commitHash"] = result.CommitHash;
+                if (result.CommitShortHash is not null) payload["commitShortHash"] = result.CommitShortHash;
+                if (result.CommitSubject is not null) payload["commitSubject"] = result.CommitSubject;
+                Console.WriteLine(JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            else
+            {
+                foreach (var p in result.PromotedFiles)
+                    Console.WriteLine($"Promoted {p.SourceRelativePath} \u2192 {p.DestinationRelativePath}");
+                if (result.CommitShortHash is not null && result.CommitSubject is not null)
+                    Console.WriteLine($"Committed {result.CommitShortHash}: {result.CommitSubject}");
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            return HandleError(ex, opts.JsonOutput);
+        }
+    }
+
+    private static int ExecuteProvenance(ProvenanceCommandOptions opts)
+    {
+        try
+        {
+            var fullTarget = Path.GetFullPath(opts.Path);
+            var wsFull = !string.IsNullOrEmpty(opts.WorkspacePath)
+                ? Path.GetFullPath(opts.WorkspacePath)
+                : (Path.GetDirectoryName(fullTarget) ?? Environment.CurrentDirectory);
+            var snap = GitService.InspectRepository(wsFull, maxCommits: 5);
+            if (!snap.IsGitRepo || string.IsNullOrEmpty(snap.RepoRootPath))
+                throw new InvalidOperationException($"Not inside a Git repository: {wsFull}");
+            var prov = GitService.FileProvenance(fullTarget, snap.RepoRootPath, maxCommits: opts.Limit)
+                ?? throw new InvalidOperationException($"Could not resolve Git provenance for {fullTarget}");
+
+            if (opts.JsonOutput)
+            {
+                static Dictionary<string, object?> MapC(GitDetailedCommit c) => new()
+                {
+                    ["hash"] = c.Hash, ["shortHash"] = c.ShortHash, ["authorName"] = c.AuthorName,
+                    ["isoDate"] = c.IsoDate, ["relativeDate"] = c.RelativeDate,
+                    ["subject"] = c.Subject, ["body"] = c.Body, ["isPromoteCommit"] = c.IsPromoteCommit
+                };
+                var payload = new Dictionary<string, object?>
+                {
+                    ["ok"] = true,
+                    ["relativePath"] = prov.RelativePath,
+                    ["isPromotedAhead"] = prov.IsPromotedAhead,
+                    ["recentCommits"] = prov.RecentCommits.Select(MapC).ToList()
+                };
+                if (prov.LatestCommit is { } l) payload["latestCommit"] = MapC(l);
+                if (prov.LatestPromoteCommit is { } p) payload["latestPromoteCommit"] = MapC(p);
+                Console.WriteLine(JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            else
+            {
+                Console.WriteLine($"File: {prov.RelativePath}{(prov.IsPromotedAhead ? " [PROMOTED AHEAD]" : string.Empty)}");
+                if (prov.LatestCommit is { } l)
+                    Console.WriteLine($"Latest: {l.ShortHash} ({l.IsoDate}) \u2014 {l.Subject}");
+                if (prov.LatestPromoteCommit is { } p)
+                    Console.WriteLine($"Last Promote: {p.ShortHash} ({p.IsoDate}) \u2014 {p.Subject}");
+            }
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            return HandleError(ex, opts.JsonOutput);
+        }
+    }
+
+    private static int ExecuteImpact(ImpactCommandOptions opts)
+    {
+        try
+        {
+            var wsFull = Path.GetFullPath(opts.WorkspacePath);
+            var graph = WorkspaceImpactEngine.BuildGraph(wsFull);
+            var active = !string.IsNullOrEmpty(opts.FocusFile) ? graph.Neighborhood(opts.FocusFile, maxHops: 2) : graph;
+            if (opts.JsonOutput)
+            {
+                var payload = active.ToDictionary();
+                payload["ok"] = true;
+                Console.WriteLine(JsonSerializer.Serialize(payload, new JsonSerializerOptions { WriteIndented = true }));
+            }
+            else
+            {
+                Console.WriteLine($"Impact Graph: {active.Nodes.Count} file(s), {active.Edges.Count} link(s){(active.Truncated ? " (truncated)" : string.Empty)}");
+                foreach (var edge in active.Edges)
+                    Console.WriteLine($"  {edge.From} --[{edge.KindWire}]--> {edge.To}");
             }
             return 0;
         }
@@ -956,6 +1306,11 @@ USAGE:
   topograph render [<file.puml> | -i <path|-> | --code <text>] [options]
   topograph validate [<file-or-dir> | -i <path|-> | --code <text>] [--base-dir <dir>] [--lint] [--strict] [--json]
   topograph extract-ddl <snapshot-or-dir> [-o <out.sql>] [--idempotent|--no-idempotent] [--json]
+  topograph diff <base> <target> [--format json|markdown] [--json]
+  topograph promote <sandbox-file-or-dir>... [--workspace <dir>] [--message <msg>] [--no-commit] [--json]
+  topograph provenance <file-or-dir> [--workspace <dir>] [--limit N] [--json]
+  topograph impact <workspace-dir> [--file <rel-path>] [--json]
+  topograph mcp
   topograph encode [<file.puml> | -i <path|-> | --code <text>] [--json]
   topograph templates [--json]
   topograph --version | --help

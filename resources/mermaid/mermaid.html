@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Topograph Mermaid Preview</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  body[data-backdrop="light"] { background: #ffffff; color: #1f2328; }
+  body[data-backdrop="grid"] {
+    background-color: #fbfcfe;
+    background-image:
+      linear-gradient(to right, rgba(15, 23, 42, 0.05) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(15, 23, 42, 0.05) 1px, transparent 1px);
+    background-size: 20px 20px;
+    color: #1f2328;
+  }
+  body[data-backdrop="dark"] { background: #0d131d; color: #e6edf3; }
+
+  #viewport {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    cursor: grab;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  #viewport.panning { cursor: grabbing; }
+  #stage {
+    transform-origin: center center;
+    will-change: transform;
+    padding: 24px;
+  }
+  #stage svg {
+    display: block;
+    max-width: none !important;
+    height: auto;
+  }
+  #error-banner {
+    display: none;
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+    font-size: 11.5px;
+    background: rgba(245, 158, 11, 0.16);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: #b45309;
+    z-index: 20;
+    white-space: pre-wrap;
+  }
+  body[data-backdrop="dark"] #error-banner { color: #fbbf24; }
+</style>
+</head>
+<body data-backdrop="grid">
+<div id="error-banner"></div>
+<div id="viewport"><div id="stage"></div></div>
+<script src="./mermaid.min.js"></script>
+<script>
+(function () {
+  let currentZoom = 100;
+  let panX = 0, panY = 0;
+  let isPanning = false;
+  let dragStartX = 0, dragStartY = 0, startPanX = 0, startPanY = 0;
+  let currentBackdrop = 'grid';
+  let currentSource = '';
+  let lastSVG = '';
+  let renderSeq = 0;
+
+  const viewport = document.getElementById('viewport');
+  const stage = document.getElementById('stage');
+  const errBanner = document.getElementById('error-banner');
+
+  function postHost(name, payload) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[name]) {
+      window.webkit.messageHandlers[name].postMessage(payload);
+    } else if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage({ type: name, payload: payload });
+    }
+  }
+
+  function applyTransform() {
+    const scale = currentZoom / 100;
+    stage.style.transform = 'translate(' + panX + 'px, ' + panY + 'px) scale(' + scale + ')';
+  }
+
+  function initMermaid() {
+    if (!window.mermaid) return;
+    window.mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      htmlLabels: false,
+      flowchart: { htmlLabels: false },
+      theme: currentBackdrop === 'dark' ? 'dark' : 'default',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif'
+    });
+  }
+
+  window.setBackdrop = function (mode) {
+    currentBackdrop = mode || 'grid';
+    document.body.setAttribute('data-backdrop', currentBackdrop);
+    initMermaid();
+    if (currentSource) {
+      window.renderMermaidSource(currentSource, true);
+    }
+  };
+
+  window.setZoom = function (percent) {
+    currentZoom = Math.max(15, Math.min(400, Math.round(Number(percent) || 100)));
+    applyTransform();
+  };
+
+  window.fitToViewport = function () {
+    const svg = stage.querySelector('svg');
+    if (!svg) return;
+    const rect = svg.getBoundingClientRect();
+    const rawW = (rect.width / Math.max(0.01, currentZoom / 100)) || 400;
+    const rawH = (rect.height / Math.max(0.01, currentZoom / 100)) || 300;
+    const availW = Math.max(100, viewport.clientWidth - 48);
+    const availH = Math.max(100, viewport.clientHeight - 48);
+    const fitScale = Math.min(availW / rawW, availH / rawH, 1.5);
+    currentZoom = Math.max(20, Math.min(400, Math.round(fitScale * 100)));
+    panX = 0;
+    panY = 0;
+    applyTransform();
+    postHost('zoomChanged', currentZoom);
+  };
+
+  window.resetViewport = function () {
+    currentZoom = 100;
+    panX = 0;
+    panY = 0;
+    applyTransform();
+    postHost('zoomChanged', 100);
+  };
+
+  window.renderMermaidSource = async function (source, preserveTransform) {
+    currentSource = String(source || '');
+    const seq = ++renderSeq;
+    const t0 = performance.now();
+    if (!window.mermaid) {
+      errBanner.style.display = 'block';
+      errBanner.textContent = 'Offline mermaid.min.js bundle failed to load.';
+      postHost('mermaidRendered', { ok: false, error: 'Offline mermaid.min.js missing', durationMs: 0 });
+      return;
+    }
+    const trimmed = currentSource.trim();
+    if (!trimmed) {
+      stage.innerHTML = '';
+      lastSVG = '';
+      errBanner.style.display = 'none';
+      postHost('mermaidRendered', { ok: true, width: 0, height: 0, durationMs: 0, svg: '' });
+      return;
+    }
+    try {
+      initMermaid();
+      const id = 'mmd-' + Date.now() + '-' + seq;
+      const result = await window.mermaid.render(id, trimmed);
+      if (seq !== renderSeq) return;
+      stage.innerHTML = result.svg;
+      lastSVG = result.svg;
+      errBanner.style.display = 'none';
+      const svg = stage.querySelector('svg');
+      let w = 0, h = 0;
+      if (svg) {
+        const vb = svg.getAttribute('viewBox');
+        if (vb) {
+          const parts = vb.trim().split(/[\s,]+/).map(Number);
+          if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+            w = Math.round(parts[2]);
+            h = Math.round(parts[3]);
+          }
+        }
+        if (!w || !h) {
+          const r = svg.getBoundingClientRect();
+          w = Math.round(r.width);
+          h = Math.round(r.height);
+        }
+      }
+      if (!preserveTransform) {
+        applyTransform();
+      }
+      const durationMs = Math.max(1, Math.round(performance.now() - t0));
+      postHost('mermaidRendered', { ok: true, width: w, height: h, durationMs: durationMs, svg: result.svg });
+    } catch (err) {
+      if (seq !== renderSeq) return;
+      const msg = (err && err.message) ? err.message : String(err);
+      errBanner.style.display = 'block';
+      errBanner.textContent = msg;
+      postHost('mermaidRendered', { ok: false, error: msg, durationMs: Math.max(1, Math.round(performance.now() - t0)) });
+    }
+  };
+
+  window.loadMermaidFromURL = async function (url) {
+    try {
+      const resp = await fetch(url, { cache: 'no-store' });
+      const text = await resp.text();
+      await window.renderMermaidSource(text, true);
+    } catch (err) {
+      postHost('mermaidRendered', { ok: false, error: String(err), durationMs: 0 });
+    }
+  };
+
+  window.exportMermaidSVG = function () {
+    return lastSVG || '';
+  };
+
+  window.exportMermaidPNG = function (scale) {
+    return new Promise(function (resolve, reject) {
+      if (!lastSVG) { reject(new Error('No rendered SVG available')); return; }
+      const mult = Math.max(1, Math.min(8, Number(scale) || 2));
+      const blob = new Blob([lastSVG], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const svgEl = stage.querySelector('svg');
+      let baseW = 0, baseH = 0;
+      if (svgEl) {
+        const vb = svgEl.getAttribute('viewBox');
+        if (vb) {
+          const parts = vb.trim().split(/[\s,]+/).map(Number);
+          if (parts.length === 4 && parts[2] > 0 && parts[3] > 0) {
+            baseW = parts[2];
+            baseH = parts[3];
+          }
+        }
+      }
+      const img = new Image();
+      img.onload = function () {
+        try {
+          const w = Math.max(1, Math.round((baseW || img.naturalWidth || img.width || 600) * mult));
+          const h = Math.max(1, Math.round((baseH || img.naturalHeight || img.height || 400) * mult));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = currentBackdrop === 'dark' ? '#0d131d' : '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL('image/png').split(',')[1] || '');
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
+      };
+      img.onerror = function (e) {
+        URL.revokeObjectURL(url);
+        reject(e);
+      };
+      img.src = url;
+    });
+  };
+
+  window.requestMermaidPngExport = async function (requestId, scale) {
+    try {
+      const base64 = await window.exportMermaidPNG(scale);
+      postHost('mermaidPngExported', { requestId: requestId, ok: true, base64: base64 });
+    } catch (err) {
+      const msg = (err && err.message) ? err.message : String(err);
+      postHost('mermaidPngExported', { requestId: requestId, ok: false, error: msg });
+    }
+  };
+
+  viewport.addEventListener('mousedown', function (e) {
+    if (e.button !== 0) return;
+    isPanning = true;
+    viewport.classList.add('panning');
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    startPanX = panX;
+    startPanY = panY;
+  });
+  window.addEventListener('mousemove', function (e) {
+    if (!isPanning) return;
+    panX = startPanX + (e.clientX - dragStartX);
+    panY = startPanY + (e.clientY - dragStartY);
+    applyTransform();
+  });
+  window.addEventListener('mouseup', function () {
+    isPanning = false;
+    viewport.classList.remove('panning');
+  });
+  viewport.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    if (e.metaKey || e.ctrlKey) {
+      const delta = e.deltaY < 0 ? 10 : -10;
+      currentZoom = Math.max(15, Math.min(400, currentZoom + delta));
+      applyTransform();
+      postHost('zoomChanged', currentZoom);
+    } else {
+      panX -= e.deltaX;
+      panY -= e.deltaY;
+      applyTransform();
+    }
+  }, { passive: false });
+
+  initMermaid();
+  postHost('mermaidReady', { ok: true });
+})();
+</script>
+</body>
+</html>

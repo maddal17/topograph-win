@@ -60,7 +60,7 @@ try {
     if ($LASTEXITCODE -ge 8) { throw "robocopy cli failed with exit code $LASTEXITCODE" }
 
     Write-Host "[4/4] Verifying installed resources and runtime..."
-    $requiredResources = @("bpmn", "compare", "drawio", "json", "manual", "markdown", "plantuml", "sqlddl", "swagger")
+    $requiredResources = @("bpmn", "compare", "drawio", "impact", "json", "manual", "markdown", "mermaid", "plantuml", "sqlddl", "swagger")
     $missing = @()
     foreach ($res in $requiredResources) {
         $resPath = Join-Path $InstallDir "Resources\$res"

@@ -138,6 +138,14 @@
                                     ToolTip="Folder Options">
                                 <TextBlock Text="⋯" FontSize="13" FontWeight="Bold" />
                             </Button>
+                            <Button x:Name="ImpactMapButton"
+                                    DockPanel.Dock="Right"
+                                    Margin="0,0,2,0"
+                                    Style="{StaticResource FlatIconButtonStyle}"
+                                    Click="OnOpenImpactMapClick"
+                                    ToolTip="Open Workspace Impact Map">
+                                <TextBlock Text="◈" FontSize="11.5" />
+                            </Button>
                             <Button x:Name="ExplorerViewModeButton"
                                     DockPanel.Dock="Right"
                                     Margin="0,0,2,0"
@@ -157,33 +165,59 @@
 
                         <Border Grid.Row="1" Background="{DynamicResource HairlineBrush}" />
 
-                        <!-- Search & Filter Bar -->
-                        <DockPanel Grid.Row="2" Margin="8,6">
-                            <Button x:Name="FilterTypeButton"
-                                    DockPanel.Dock="Right"
-                                    Margin="6,0,0,0"
-                                    Padding="7,3"
-                                    Style="{StaticResource BlueprintButtonStyle}"
-                                    Click="OnFilterTypeButtonClick"
-                                    ToolTip="Filter Explorer by File Type">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="⧩" FontSize="10.5" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="FilterTypeLabel"
-                                               Text=""
-                                               Margin="4,0,0,0"
-                                               FontFamily="Cascadia Mono, Consolas"
-                                               FontSize="10"
-                                               FontWeight="Bold"
-                                               Visibility="Collapsed"
-                                               VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                            <TextBox x:Name="SearchBox"
-                                     Style="{StaticResource BlueprintTextBoxStyle}"
-                                     FontSize="11.5"
-                                     TextChanged="OnSearchTextChanged"
-                                     ToolTip="Filter workspace files by name" />
-                        </DockPanel>
+                        <!-- Pinned + Search & Filter Bar -->
+                        <StackPanel Grid.Row="2">
+                            <StackPanel x:Name="PinnedFilesSection" Visibility="Collapsed">
+                                <Button Style="{StaticResource FlatIconButtonStyle}"
+                                        HorizontalAlignment="Stretch"
+                                        HorizontalContentAlignment="Left"
+                                        Padding="8,4"
+                                        Click="OnTogglePinnedSectionClick">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock x:Name="PinnedChevron" Text="▾ " FontSize="9.5" Foreground="{DynamicResource SecondaryTextBrush}" />
+                                        <TextBlock Text="PINNED" FontFamily="Cascadia Mono, Consolas" FontWeight="Bold" FontSize="9.5" Foreground="{DynamicResource SecondaryTextBrush}" />
+                                        <TextBlock x:Name="PinnedCountText" Text=" 0" FontFamily="Cascadia Mono, Consolas" FontSize="9.5" Foreground="{DynamicResource TertiaryTextBrush}" />
+                                    </StackPanel>
+                                </Button>
+                                <StackPanel x:Name="PinnedHostPanel" Margin="4,0,4,4" />
+                                <Border Height="1" Background="{DynamicResource HairlineBrush}" />
+                            </StackPanel>
+
+                            <DockPanel Margin="8,6,8,4">
+                                <Button x:Name="FilterTypeButton"
+                                        DockPanel.Dock="Right"
+                                        Margin="6,0,0,0"
+                                        Padding="7,3"
+                                        Style="{StaticResource BlueprintButtonStyle}"
+                                        Click="OnFilterTypeButtonClick"
+                                        ToolTip="Filter Explorer by File Type">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="⧩" FontSize="10.5" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="FilterTypeLabel"
+                                                   Text=""
+                                                   Margin="4,0,0,0"
+                                                   FontFamily="Cascadia Mono, Consolas"
+                                                   FontSize="10"
+                                                   FontWeight="Bold"
+                                                   Visibility="Collapsed"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                                <TextBox x:Name="SearchBox"
+                                         Style="{StaticResource BlueprintTextBoxStyle}"
+                                         FontSize="11.5"
+                                         TextChanged="OnSearchTextChanged"
+                                         ToolTip="Filter workspace files by name" />
+                            </DockPanel>
+
+                            <Border Margin="8,0,8,6" Background="{DynamicResource ControlBgBrush}" CornerRadius="4" Padding="2">
+                                <UniformGrid Columns="3">
+                                    <Button x:Name="ScopeAllBtn" Style="{StaticResource FlatIconButtonStyle}" Content="All" FontFamily="Cascadia Mono, Consolas" FontSize="9.5" Padding="0,2" Click="OnScopeAllClick" />
+                                    <Button x:Name="ScopeMainBtn" Style="{StaticResource FlatIconButtonStyle}" Content="Main" FontFamily="Cascadia Mono, Consolas" FontSize="9.5" Padding="0,2" Click="OnScopeMainClick" />
+                                    <Button x:Name="ScopeSandboxBtn" Style="{StaticResource FlatIconButtonStyle}" Content="Sandbox" FontFamily="Cascadia Mono, Consolas" FontSize="9.5" Padding="0,2" Click="OnScopeSandboxClick" />
+                                </UniformGrid>
+                            </Border>
+                        </StackPanel>
 
                         <Border Grid.Row="3" Background="{DynamicResource HairlineBrush}" />
 

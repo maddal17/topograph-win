@@ -156,8 +156,22 @@ public partial class MarkdownPreviewControl : UserControl
     public async Task<int> InspectEmbeddedPlantUmlCountAsync()
     {
         if (!_isLoaded || WebView.CoreWebView2 is null) return 0;
-        var res = await WebView.ExecuteScriptAsync("document.querySelectorAll('.puml-embed .puml-embed-canvas svg').length");
+        var res = await WebView.ExecuteScriptAsync("document.querySelectorAll('.puml-embed:not(.mmd-embed) .puml-embed-canvas svg').length");
         return int.TryParse(res?.Trim(), out int count) ? count : 0;
+    }
+
+    public async Task<int> InspectEmbeddedMermaidCountAsync()
+    {
+        if (!_isLoaded || WebView.CoreWebView2 is null) return 0;
+        var res = await WebView.ExecuteScriptAsync("document.querySelectorAll('.mmd-embed .puml-embed-canvas svg').length");
+        return int.TryParse(res?.Trim(), out int count) ? count : 0;
+    }
+
+    public async Task<bool> HasFrontmatterBarAsync()
+    {
+        if (!_isLoaded || WebView.CoreWebView2 is null) return false;
+        var res = await WebView.ExecuteScriptAsync("document.querySelector('.md-frontmatter-bar') !== null");
+        return string.Equals(res?.Trim(), "true", StringComparison.OrdinalIgnoreCase);
     }
 
     public void DisposeWebView()

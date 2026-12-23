@@ -295,7 +295,7 @@ public sealed partial class StudioViewModel
 
         _ = Task.Run(() =>
         {
-            var snap = GitService.InspectRepository(wsPath, maxCommits: 50);
+            var snap = GitService.InspectRepository(wsPath, maxCommits: 50, cancellationToken: token);
             if (token.IsCancellationRequested) return;
             Application.Current?.Dispatcher.Invoke(() =>
             {

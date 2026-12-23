@@ -28,6 +28,7 @@ public static class BpmnSupport
             if (!string.IsNullOrEmpty(ext))
             {
                 if (BpmnExtensions.Contains(ext)) return DiagramDocumentMode.Bpmn;
+                if (MermaidSupport.Extensions.Contains(ext)) return DiagramDocumentMode.Mermaid;
                 if (WhiteboardSupport.Extensions.Contains(ext)) return DiagramDocumentMode.Whiteboard;
                 if (SqlDdlSupport.Extensions.Contains(ext)) return DiagramDocumentMode.SqlDdl;
                 if (WorkspaceScanner.PlantUmlExtensions.Contains(ext)) return DiagramDocumentMode.PlantUML;
@@ -83,6 +84,11 @@ public static class BpmnSupport
         if (SwaggerValidator.IsSwaggerContent(trimmed))
         {
             return DiagramDocumentMode.Swagger;
+        }
+
+        if (string.IsNullOrEmpty(filePath) && MermaidSupport.IsMermaidContent(trimmed))
+        {
+            return DiagramDocumentMode.Mermaid;
         }
 
         if (string.IsNullOrEmpty(filePath) && JsonDataSupport.IsJsonOrAdjacentContent(trimmed))

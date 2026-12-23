@@ -69,6 +69,7 @@ public partial class StructuredCompareControl : UserControl
         var mode = _vm.CompareDocumentMode;
         FormatBadgeText.Text = mode switch
         {
+            DiagramDocumentMode.Mermaid => "Mermaid Structural Diff",
             DiagramDocumentMode.SqlDdl => "SQL / DBML Schema",
             DiagramDocumentMode.Swagger => "OpenAPI Contract",
             DiagramDocumentMode.JsonData => "Structured Data",
@@ -462,4 +463,32 @@ public partial class StructuredCompareControl : UserControl
     }
 
     private void OnOpenMigrationSqlClick(object sender, RoutedEventArgs e) => _vm?.OpenCompareMigrationSql();
+
+    private void OnExportReportClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm is null) return;
+        var menu = new ContextMenu();
+        var md = new MenuItem { Header = "Export as Markdown\u2026" };
+        md.Click += (_, _) => ExportReportWithDialog(asHtml: false);
+        menu.Items.Add(md);
+        var html = new MenuItem { Header = "Export as HTML\u2026" };
+        html.Click += (_, _) => ExportReportWithDialog(asHtml: true);
+        menu.Items.Add(html);
+        menu.PlacementTarget = ExportReportBtn;
+        menu.IsOpen = true;
+    }
+
+    private void ExportReportWithDialog(bool asHtml)
+    {
+        if (_vm is null) return;
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = asHtml ? "Export Compare Report (HTML)" : "Export Compare Report (Markdown)",
+            Filter = asHtml ? "HTML Report (*.html)|*.html" : "Markdown Report (*.md)|*.md",
+            DefaultExt = asHtml ? ".html" : ".md",
+            FileName = asHtml ? "compare-report.html" : "compare-report.md"
+        };
+        if (dlg.ShowDialog() == true)
+            _vm.ExportCompareReport(dlg.FileName, asHtml);
+    }
 }

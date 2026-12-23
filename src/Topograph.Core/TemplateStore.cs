@@ -16,6 +16,7 @@ public enum DiagramKind
     Mindmap,
     Wbs,
     Bpmn,
+    Mermaid,
     Whiteboard,
     SqlDdl,
     Dbml,
@@ -40,6 +41,7 @@ public static class DiagramKindExtensions
         DiagramKind.Mindmap => "MindMap",
         DiagramKind.Wbs => "WBS",
         DiagramKind.Bpmn => "BPMN 2.0",
+        DiagramKind.Mermaid => "Mermaid",
         DiagramKind.Whiteboard => "Whiteboard",
         DiagramKind.SqlDdl => "SQL DDL",
         DiagramKind.Dbml => "DBML",
@@ -52,6 +54,7 @@ public static class DiagramKindExtensions
     public static DiagramDocumentMode DocumentMode(this DiagramKind kind) => kind switch
     {
         DiagramKind.Bpmn => DiagramDocumentMode.Bpmn,
+        DiagramKind.Mermaid => DiagramDocumentMode.Mermaid,
         DiagramKind.Whiteboard => DiagramDocumentMode.Whiteboard,
         DiagramKind.SqlDdl or DiagramKind.Dbml => DiagramDocumentMode.SqlDdl,
         DiagramKind.Markdown => DiagramDocumentMode.Markdown,
@@ -62,6 +65,7 @@ public static class DiagramKindExtensions
     public static string FileExtension(this DiagramKind kind) => kind switch
     {
         DiagramKind.Bpmn => "bpmn",
+        DiagramKind.Mermaid => "mmd",
         DiagramKind.Whiteboard => "drawio",
         DiagramKind.SqlDdl => "sql",
         DiagramKind.Dbml => "dbml",
@@ -84,6 +88,7 @@ public static class DiagramKindExtensions
         DiagramKind.Mindmap => "mindmap",
         DiagramKind.Wbs => "wbs",
         DiagramKind.Bpmn => "bpmn-process",
+        DiagramKind.Mermaid => "flowchart",
         DiagramKind.Whiteboard => "whiteboard",
         DiagramKind.SqlDdl => "schema",
         DiagramKind.Dbml => "schema",
@@ -757,6 +762,11 @@ Gateway -> Worker : Enqueue Job
 """, isBuiltIn: true),
 
         new DiagramTemplate("whiteboard-blank", "Whiteboard Canvas", DiagramKind.Whiteboard, WhiteboardSupport.BlankWhiteboardXml, isBuiltIn: true),
+
+        new DiagramTemplate("mermaid-flowchart", "Mermaid Flowchart", DiagramKind.Mermaid, MermaidSupport.BlankFlowchart, isBuiltIn: true),
+        new DiagramTemplate("mermaid-sequence", "Mermaid Sequence", DiagramKind.Mermaid, MermaidSupport.SequenceTemplate, isBuiltIn: true),
+        new DiagramTemplate("mermaid-state", "Mermaid State Diagram", DiagramKind.Mermaid, MermaidSupport.StateTemplate, isBuiltIn: true),
+        new DiagramTemplate("mermaid-er", "Mermaid ER Diagram", DiagramKind.Mermaid, MermaidSupport.ErTemplate, isBuiltIn: true),
 
         new DiagramTemplate("whiteboard-architecture", "System Architecture Whiteboard", DiagramKind.Whiteboard, WhiteboardSupport.StarterArchitectureXml, isBuiltIn: true),
         new DiagramTemplate("sql-ddl-ecommerce", "SQL DDL Schema", DiagramKind.SqlDdl, SqlDdlSupport.StarterEcommerceSqlDdl, isBuiltIn: true),

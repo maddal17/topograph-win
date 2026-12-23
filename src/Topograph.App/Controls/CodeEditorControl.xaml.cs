@@ -626,6 +626,7 @@ public partial class CodeEditorControl : UserControl
                 _cachedTokens = mode switch
                 {
                     DiagramDocumentMode.Bpmn or DiagramDocumentMode.Whiteboard => XmlSyntaxHighlighter.Tokenize(docText),
+                    DiagramDocumentMode.Mermaid => MermaidSyntaxHighlighter.Tokenize(docText),
                     DiagramDocumentMode.SqlDdl => SqlDdlSyntaxHighlighter.Tokenize(docText),
                     DiagramDocumentMode.Markdown => MarkdownSyntaxHighlighter.Tokenize(docText),
                     DiagramDocumentMode.Swagger => JsonSyntaxHighlighter.Tokenize(docText),

@@ -9,6 +9,8 @@ public static partial class DiagramParamsSyncEngine
     public const string EndMarker = "' === End Topograph Parameters ===";
     public const string LegacyStartMarker = "' === PlantUML Studio Parameters ===";
     public const string LegacyEndMarker = "' === End PlantUML Studio Parameters ===";
+    public const string OverridesStartMarker = "' === Design Code Overrides ===";
+    public const string OverridesEndMarker = "' === End Design Code Overrides ===";
 
     public static bool IsManagedStartMarker(string trimmedLine) =>
         trimmedLine == StartMarker || trimmedLine == LegacyStartMarker;
@@ -216,6 +218,111 @@ public static partial class DiagramParamsSyncEngine
         }
 
         return string.Join('\n', CleanupExcessBlankLines(lines));
+    }
+
+    /// <summary>
+    /// Applies `' === Topograph Parameters ===` and `' === Design Code Overrides ===` blocks from a
+    /// design-code template into a target diagram while preserving traceability comments, `title`, and body.
+    /// </summary>
+    public static string ApplyDesignCode(string templateSource, string targetSource)
+    {
+        var tplLines = (templateSource ?? string.Empty)
+            .Replace("\r\n", "\n")
+            .Replace("\r", "\n")
+            .Split('\n');
+
+        var extractedParams = ExtractBlock(tplLines, IsManagedStartMarker, IsManagedEndMarker);
+        var extractedOverrides = ExtractBlock(
+            tplLines,
+            s => s == OverridesStartMarker,
+            s => s == OverridesEndMarker);
+
+        var combined = new List<string>();
+        if (extractedParams is not null) combined.AddRange(extractedParams);
+        if (extractedOverrides is not null) combined.AddRange(extractedOverrides);
+        if (combined.Count == 0) return targetSource ?? string.Empty;
+
+        var targetLines = (targetSource ?? string.Empty)
+            .Replace("\r\n", "\n")
+            .Replace("\r", "\n")
+            .Split('\n')
+            .ToList();
+
+        targetLines = StripManagedBlock(targetLines);
+        if (extractedOverrides is not null)
+        {
+            targetLines = StripBlock(
+                targetLines,
+                s => s == OverridesStartMarker,
+                s => s == OverridesEndMarker);
+        }
+        targetLines = StripStandaloneManagedDirectives(targetLines);
+
+        int startIdx = targetLines.FindIndex(l => l.TrimStart().StartsWith("@start", StringComparison.OrdinalIgnoreCase));
+        if (startIdx >= 0)
+        {
+            targetLines.InsertRange(startIdx + 1, combined);
+        }
+        else
+        {
+            var wrapped = new List<string> { "@startuml" };
+            wrapped.AddRange(combined);
+            wrapped.AddRange(targetLines);
+            wrapped.Add("@enduml");
+            targetLines = wrapped;
+        }
+
+        return string.Join('\n', CleanupExcessBlankLines(targetLines));
+    }
+
+    private static List<string>? ExtractBlock(
+        IReadOnlyList<string> lines,
+        Func<string, bool> startCheck,
+        Func<string, bool> endCheck)
+    {
+        bool capturing = false;
+        var outLines = new List<string>();
+        foreach (var line in lines)
+        {
+            var trimmed = line.Trim();
+            if (!capturing && startCheck(trimmed))
+            {
+                capturing = true;
+                outLines.Add(line);
+                continue;
+            }
+            if (capturing)
+            {
+                outLines.Add(line);
+                if (endCheck(trimmed)) return outLines;
+            }
+        }
+        return null;
+    }
+
+    private static List<string> StripBlock(
+        List<string> lines,
+        Func<string, bool> startCheck,
+        Func<string, bool> endCheck)
+    {
+        var outLines = new List<string>(lines.Count);
+        bool skipping = false;
+        foreach (var line in lines)
+        {
+            var trimmed = line.Trim();
+            if (!skipping && startCheck(trimmed))
+            {
+                skipping = true;
+                continue;
+            }
+            if (skipping)
+            {
+                if (endCheck(trimmed)) skipping = false;
+                continue;
+            }
+            outLines.Add(line);
+        }
+        return outLines;
     }
 
     public static string? NormalizeHex(string? raw)

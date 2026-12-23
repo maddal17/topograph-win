@@ -29,6 +29,7 @@
                 <MenuItem x:Name="TemplatesSubmenu" Header="New From _Template" SubmenuOpened="OnTemplatesSubmenuOpened" />
                 <MenuItem Header="New _Blank PlantUML Diagram" Click="OnMenuNewBlankClick" />
                 <MenuItem Header="New Blank _BPMN 2.0 Diagram" Click="OnMenuNewBlankBpmnClick" />
+                <MenuItem Header="New Blank M_ermaid Diagram (.mmd)" Click="OnMenuNewBlankMermaidClick" />
                 <MenuItem Header="New Blank _Whiteboard (.drawio)" Click="OnMenuNewBlankWhiteboardClick" />
                 <MenuItem Header="New Blank S_QL DDL Schema (.sql)" Click="OnMenuNewBlankSqlDdlClick" />
                 <MenuItem Header="New Blank _DBML Schema (.dbml)" Click="OnMenuNewBlankDbmlClick" />
@@ -268,6 +269,50 @@
                         ToolTip="Quick Open file (Ctrl+P)">
                     <TextBlock Text="Quick Open  Ctrl+P" FontFamily="Cascadia Mono, Consolas" FontSize="10" />
                 </Button>
+                <Button x:Name="OpenApiToPumlButton"
+                        DockPanel.Dock="Right"
+                        Visibility="Collapsed"
+                        Style="{StaticResource BlueprintButtonStyle}"
+                        Padding="7,1"
+                        Margin="0,0,6,0"
+                        VerticalAlignment="Center"
+                        Click="OnOpenApiToPumlClick"
+                        ToolTip="Generate standalone PlantUML overview from this OpenAPI spec">
+                    <TextBlock Text="→ PlantUML" FontSize="10" FontWeight="SemiBold" />
+                </Button>
+                <Button x:Name="GitProvenanceButton"
+                        DockPanel.Dock="Right"
+                        Visibility="Collapsed"
+                        Style="{StaticResource BlueprintButtonStyle}"
+                        Padding="7,1"
+                        Margin="0,0,6,0"
+                        VerticalAlignment="Center"
+                        Click="OnGitProvenanceClick"
+                        ToolTip="Inspect exact Git commit provenance">
+                    <TextBlock x:Name="GitProvenanceText" Text="" FontFamily="Cascadia Mono, Consolas" FontSize="10" FontWeight="Bold" />
+                </Button>
+                <Button x:Name="PromoteSandboxButton"
+                        DockPanel.Dock="Right"
+                        Visibility="Collapsed"
+                        Style="{StaticResource AccentButtonStyle}"
+                        Padding="7,1"
+                        Margin="0,0,6,0"
+                        VerticalAlignment="Center"
+                        Click="OnPromoteSandboxClick"
+                        ToolTip="Promote sandbox draft into module root with atomic Git commit">
+                    <TextBlock Text="Promote" FontSize="10" FontWeight="SemiBold" />
+                </Button>
+                <Button x:Name="DiffBaselineButton"
+                        DockPanel.Dock="Right"
+                        Visibility="Collapsed"
+                        Style="{StaticResource BlueprintButtonStyle}"
+                        Padding="7,1"
+                        Margin="0,0,6,0"
+                        VerticalAlignment="Center"
+                        Click="OnDiffBaselineClick"
+                        ToolTip="Compare this sandbox draft against the parent module baseline">
+                    <TextBlock Text="Diff Baseline" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource AccentAmberBrush}" />
+                </Button>
                 <StackPanel x:Name="NavHistoryPanel"
                             DockPanel.Dock="Left"
                             Orientation="Horizontal"
@@ -487,6 +532,11 @@
                                                                    Visibility="Collapsed"
                                                                    BorderBrush="{DynamicResource HairlineBrush}"
                                                                    BorderThickness="0,0,0,1" />
+                        <controls:PlantUmlToolbarControl x:Name="PlantUmlFormatBar"
+                                                           Grid.Row="1"
+                                                           Visibility="Collapsed"
+                                                           BorderBrush="{DynamicResource HairlineBrush}"
+                                                           BorderThickness="0,0,0,1" />
                         <Border x:Name="SyntaxErrorBanner"
                                 Grid.Row="2"
                                 Visibility="Collapsed"
@@ -558,6 +608,7 @@
                         <Grid x:Name="MainPreviewHost" Grid.Row="1">
                             <controls:DiagramPreviewControl x:Name="PlantUmlPreview" />
                             <controls:BpmnPreviewControl x:Name="BpmnPreview" Visibility="Collapsed" />
+                            <controls:MermaidPreviewControl x:Name="MermaidPreview" Visibility="Collapsed" />
                             <controls:WhiteboardPreviewControl x:Name="WhiteboardPreview" Visibility="Collapsed" />
                             <controls:SqlDdlPreviewControl x:Name="SqlDdlPreview" Visibility="Collapsed" />
                             <controls:MarkdownPreviewControl x:Name="MarkdownPreview" Visibility="Collapsed" />

@@ -1,0 +1,20 @@
+<UserControl x:Class="Topograph.App.Controls.PlantUmlToolbarControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{DynamicResource ToolbarBgBrush}">
+    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,3">
+            <Button x:Name="ActorBtn" Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="0,0,3,0" Content="Actor ▾" ToolTip="Insert PlantUML participant" Click="OnActorClick" />
+            <Button x:Name="FlowBtn" Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="0,0,3,0" Content="Flow ▾" ToolTip="Insert sequence control block" Click="OnFlowClick" />
+            <Button x:Name="NoteBtn" Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="0,0,3,0" Content="Note ▾" ToolTip="Insert PlantUML note" Click="OnNoteClick" />
+            <Button x:Name="C4Btn" Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="0,0,5,0" Content="C4 ▾" ToolTip="Insert C4 macro snippet" Click="OnC4Click" />
+
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="0,0,5,0" Content="Smetana" ToolTip="Insert !pragma layout smetana (Graphviz-free rendering)" Click="OnSmetanaClick" />
+
+            <Border Width="1" Height="16" Background="{DynamicResource HairlineBrush}" Margin="2,0,5,0" />
+
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Margin="0,0,3,0" Content="Design Code" ToolTip="Apply workspace design code template without modifying diagram body" Click="OnDesignCodeClick" />
+            <Button Style="{StaticResource BlueprintButtonStyle}" Padding="7,2" Content="Copy Standalone" ToolTip="Validate standalone portability and copy PlantUML source to clipboard" Click="OnCopyStandaloneClick" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

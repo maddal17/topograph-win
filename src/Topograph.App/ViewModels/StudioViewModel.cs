@@ -498,6 +498,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     public string DefaultUntitledFilename => _documentMode switch
     {
         DiagramDocumentMode.Bpmn => "Untitled.bpmn",
+        DiagramDocumentMode.Mermaid => "Untitled.mmd",
         DiagramDocumentMode.Whiteboard => "Untitled.drawio",
         DiagramDocumentMode.SqlDdl => _sqlDdlSyntax == SqlSchemaSyntax.Dbml ? "Untitled.dbml" : "Untitled.sql",
         DiagramDocumentMode.Markdown => "Untitled.md",
@@ -586,6 +587,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         if (_documentMode == DiagramDocumentMode.Bpmn)
         {
             ScheduleBpmnImportFromEditor(220);
+        }
+        else if (_documentMode == DiagramDocumentMode.Mermaid)
+        {
+            ScheduleMermaidPreviewRefresh(160);
         }
         else if (_documentMode == DiagramDocumentMode.Whiteboard)
         {
@@ -1182,7 +1187,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         var dlg = new OpenFileDialog
         {
             Title = "Open File",
-            Filter = "All Supported Files|*.puml;*.plantuml;*.iuml;*.wsd;*.pu;*.bpmn;*.bpmn2;*.drawio;*.topograph;*.xml;*.sql;*.ddl;*.dbml;*.md;*.markdown;*.json;*.jsonc;*.json5;*.jsonl;*.ndjson;*.yaml;*.yml;*.http;*.rest;*.toml;*.ini;*.env;*.log|PlantUML Diagrams|*.puml;*.plantuml;*.iuml;*.wsd;*.pu|BPMN 2.0 Diagrams|*.bpmn;*.bpmn2;*.xml|Whiteboard (.drawio)|*.drawio;*.topograph|SQL DDL & DBML|*.sql;*.ddl;*.dbml|JSON / YAML / HTTP / Config|*.json;*.jsonc;*.json5;*.jsonl;*.ndjson;*.yaml;*.yml;*.http;*.rest;*.toml;*.ini;*.env;*.log|Markdown Documents|*.md;*.markdown|All Files|*.*",
+            Filter = "All Supported Files|*.puml;*.plantuml;*.iuml;*.wsd;*.pu;*.bpmn;*.bpmn2;*.mmd;*.mermaid;*.drawio;*.topograph;*.xml;*.sql;*.ddl;*.dbml;*.md;*.markdown;*.json;*.jsonc;*.json5;*.jsonl;*.ndjson;*.yaml;*.yml;*.http;*.rest;*.toml;*.ini;*.env;*.log|PlantUML Diagrams|*.puml;*.plantuml;*.iuml;*.wsd;*.pu|BPMN 2.0 Diagrams|*.bpmn;*.bpmn2;*.xml|Mermaid Diagrams|*.mmd;*.mermaid|Whiteboard (.drawio)|*.drawio;*.topograph|SQL DDL & DBML|*.sql;*.ddl;*.dbml|JSON / YAML / HTTP / Config|*.json;*.jsonc;*.json5;*.jsonl;*.ndjson;*.yaml;*.yml;*.http;*.rest;*.toml;*.ini;*.env;*.log|Markdown Documents|*.md;*.markdown|All Files|*.*",
             InitialDirectory = _workspaceFolderPath ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
         };
         if (dlg.ShowDialog() == true)
@@ -1224,6 +1229,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         OnPropertyChanged(nameof(WindowTitle));
 
         StartWatchingFolder(fullPath);
+        ReloadWorkbenchMetadata();
         _recentWorkspaces = RecentWorkspacesHelper.Record(_recentWorkspaces, fullPath);
         OnPropertyChanged(nameof(RecentWorkspaces));
         RebuildVisibleTree();
@@ -1445,6 +1451,11 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 filter = "BPMN 2.0 Diagram (*.bpmn)|*.bpmn|BPMN 2 XML (*.bpmn2)|*.bpmn2|XML (*.xml)|*.xml";
                 defaultExt = ".bpmn";
                 break;
+            case DiagramDocumentMode.Mermaid:
+                title = "Save Mermaid Diagram";
+                filter = "Mermaid Diagram (*.mmd)|*.mmd|Mermaid (*.mermaid)|*.mermaid|All Files|*.*";
+                defaultExt = ".mmd";
+                break;
             case DiagramDocumentMode.Whiteboard:
                 title = "Save Whiteboard File";
                 filter = "draw.io Whiteboard (*.drawio)|*.drawio|Topograph Whiteboard (*.topograph)|*.topograph|XML (*.xml)|*.xml";
@@ -1621,6 +1632,7 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     {
         if (_workspaceFolderPath is null || !Directory.Exists(_workspaceFolderPath)) return;
         _workspaceScanResult = WorkspaceScanner.Scan(_workspaceFolderPath);
+        ReloadWorkbenchMetadata();
         OnPropertyChanged(nameof(WorkspaceScanResult));
         RebuildVisibleTree();
         RefreshGitStatus();
@@ -1669,6 +1681,18 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
 
     public async Task<JpegExportResult> ExportCurrentDiagramJpegAsync(JpegExportOptions opts)
     {
+        if (_documentMode == DiagramDocumentMode.Mermaid)
+        {
+            if (_syntaxError is { } err)
+                throw PlantUmlServiceException.ExportError($"Fix Mermaid error at line {err.Line}: {err.Message}");
+            if (_mermaidBridge is null)
+                throw PlantUmlServiceException.ExportError("Show the Diagram pane (Ctrl+2) to export this Mermaid diagram.");
+
+            var pngData = await _mermaidBridge.ExportPngBytesAsync(opts.SizingMode is JpegSizingMode.ScaleMultiplier sm ? sm.Factor : 2.0);
+            var metrics = PlantUmlRenderService.ComputeExportMetrics(Math.Max(1, _diagramPixelWidth), Math.Max(1, _diagramPixelHeight), opts.SizingMode);
+            return PlantUmlRenderService.CompositePngToJpeg(pngData, opts.Quality, opts.BackgroundColorHex, metrics.EffectiveDpi);
+        }
+
         if (_documentMode == DiagramDocumentMode.SqlDdl)
         {
             if (_syntaxError is { } err)
@@ -1713,6 +1737,16 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
 
     public async Task<byte[]> ExportCurrentDiagramPngAsync(double scaleMultiplier = 2.0)
     {
+        if (_documentMode == DiagramDocumentMode.Mermaid)
+        {
+            if (_syntaxError is { } err)
+                throw PlantUmlServiceException.ExportError($"Fix Mermaid error at line {err.Line}: {err.Message}");
+            if (_mermaidBridge is null)
+                throw PlantUmlServiceException.ExportError("Show the Diagram pane (Ctrl+2) to export this Mermaid diagram.");
+
+            return await _mermaidBridge.ExportPngBytesAsync(scaleMultiplier);
+        }
+
         if (_documentMode == DiagramDocumentMode.SqlDdl)
         {
             if (_syntaxError is { } err)
@@ -1754,6 +1788,17 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
 
     public async Task<byte[]> ExportCurrentDiagramSvgAsync()
     {
+        if (_documentMode == DiagramDocumentMode.Mermaid)
+        {
+            if (_syntaxError is { } err)
+                throw PlantUmlServiceException.ExportError($"Fix Mermaid error at line {err.Line}: {err.Message}");
+            if (_mermaidBridge is null)
+                throw PlantUmlServiceException.ExportError("Show the Diagram pane (Ctrl+2) to export this Mermaid diagram.");
+
+            var svg = await _mermaidBridge.ExportSvgAsync();
+            return Encoding.UTF8.GetBytes(svg);
+        }
+
         if (_documentMode == DiagramDocumentMode.SqlDdl)
         {
             if (_syntaxError is { } err)
@@ -2869,6 +2914,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 _bpmnSessionTextVisible = _isTextVisible;
                 _bpmnSessionInspectorVisible = _isInspectorVisible;
                 break;
+            case DiagramDocumentMode.Mermaid:
+                _mermaidSessionTextVisible = _isTextVisible;
+                _mermaidSessionInspectorVisible = _isInspectorVisible;
+                break;
             case DiagramDocumentMode.Whiteboard:
                 _whiteboardSessionTextVisible = _isTextVisible;
                 _whiteboardSessionInspectorVisible = _isInspectorVisible;
@@ -2920,6 +2969,10 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
             case DiagramDocumentMode.Bpmn:
                 _isTextVisible = _bpmnSessionTextVisible;
                 _isInspectorVisible = _bpmnSessionInspectorVisible;
+                break;
+            case DiagramDocumentMode.Mermaid:
+                _isTextVisible = _mermaidSessionTextVisible;
+                _isInspectorVisible = _mermaidSessionInspectorVisible;
                 break;
             case DiagramDocumentMode.Whiteboard:
                 _isTextVisible = _whiteboardSessionTextVisible;
@@ -3055,6 +3108,20 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 OnPropertyChanged(nameof(BpmnCanvasXml));
                 OnPropertyChanged(nameof(BpmnImportRevision));
             }
+        }
+        else if (detectedMode == DiagramDocumentMode.Mermaid)
+        {
+            _bpmnElementCount = 0;
+            _whiteboardElementCount = 0;
+            _params = new DiagramParameters();
+            OnPropertyChanged(nameof(BpmnElementCount));
+            OnPropertyChanged(nameof(WhiteboardElementCount));
+            OnPropertyChanged(nameof(Params));
+            _isSyncingFromInspector = false;
+            _isSyncingFromBpmnCanvas = false;
+            _isSyncingFromWhiteboardCanvas = false;
+            _isSyncingFromSqlDdlCanvas = false;
+            ScheduleMermaidPreviewRefresh(0);
         }
         else if (detectedMode == DiagramDocumentMode.Whiteboard)
         {
@@ -3401,12 +3468,26 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
     {
         VisibleWorkspaceEntries.Clear();
         if (_workspaceScanResult is null) return;
+        var scope = _explorerScopeFilter;
         foreach (var entry in WorkspaceScanner.FlattenVisible(
             _workspaceScanResult.RootNode,
             _expandedFolderPaths,
             _sidebarSearchQuery,
             _explorerFileTypeFilter))
         {
+            if (scope != WorkspaceScopeFilter.All && _workspaceFolderPath is not null)
+            {
+                if (entry.Node.IsDirectory)
+                {
+                    if (!ContainsMatchingScopeDescendant(entry.Node, scope)) continue;
+                }
+                else
+                {
+                    bool isSb = IsSandboxFile(entry.Node.FullPath);
+                    if (scope == WorkspaceScopeFilter.Sandbox && !isSb) continue;
+                    if (scope == WorkspaceScopeFilter.Canonical && isSb) continue;
+                }
+            }
             VisibleWorkspaceEntries.Add(entry);
         }
     }
@@ -3500,6 +3581,15 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
         return $"{stem}-{Guid.NewGuid():N}.{ext}";
     }
 
+    private static bool ShouldIgnoreWatcherPath(string? fullPath)
+    {
+        if (string.IsNullOrEmpty(fullPath)) return true;
+        var norm = fullPath.Replace('\\', '/');
+        return norm.EndsWith("/.git", StringComparison.OrdinalIgnoreCase)
+            || norm.Contains("/.git/", StringComparison.OrdinalIgnoreCase)
+            || norm.EndsWith(".lock", StringComparison.OrdinalIgnoreCase);
+    }
+
     private void StartWatchingFolder(string path)
     {
         StopWatchingFolder();
@@ -3510,8 +3600,14 @@ public sealed partial class StudioViewModel : ObservableObject, IAsyncDisposable
                 IncludeSubdirectories = true,
                 NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite
             };
-            FileSystemEventHandler onChanged = (_, _) => ScheduleWatcherRefresh();
-            RenamedEventHandler onRenamed = (_, _) => ScheduleWatcherRefresh();
+            FileSystemEventHandler onChanged = (_, e) =>
+            {
+                if (!ShouldIgnoreWatcherPath(e.FullPath)) ScheduleWatcherRefresh();
+            };
+            RenamedEventHandler onRenamed = (_, e) =>
+            {
+                if (!ShouldIgnoreWatcherPath(e.FullPath) && !ShouldIgnoreWatcherPath(e.OldFullPath)) ScheduleWatcherRefresh();
+            };
             _folderWatcher.Created += onChanged;
             _folderWatcher.Deleted += onChanged;
             _folderWatcher.Renamed += onRenamed;

@@ -78,6 +78,7 @@ public partial class CommandPaletteWindow : Window
         cmds.AddRange([
             new("file.new.puml", "New Blank PlantUML Diagram", "File", null, "Ctrl+N", true, vm.CreateBlankDiagram),
             new("file.new.bpmn", "New Blank BPMN 2.0 Process", "File", null, null, true, vm.CreateBlankBpmnDiagram),
+            new("file.new.mermaid", "New Blank Mermaid Diagram (.mmd)", "File", null, null, true, vm.CreateBlankMermaidDiagram),
             new("file.new.whiteboard", "New Blank Whiteboard (.drawio)", "File", null, null, true, vm.CreateBlankWhiteboardDiagram),
             new("file.new.sqlconsole", "New SQL Query Console", "File", null, null, true, vm.CreateBlankSqlConsole),
             new("file.new.md", "New Blank Markdown Document (.md)", "File", null, null, true, vm.CreateBlankMarkdownDocument),
@@ -137,8 +138,41 @@ public partial class CommandPaletteWindow : Window
             new("help.settings", "Open Settings\u2026", "Help", null, "Ctrl+,", true, vm.OpenSettings)
         ]);
 
+        if (vm.HasActiveDocument && vm.DocumentMode == DiagramDocumentMode.PlantUML)
+        {
+            cmds.Add(new("puml.applyDesignCode", "PlantUML: Apply Workspace Design Code", "PlantUML", null, null, true, vm.ApplyWorkspaceDesignCodeToActive));
+            cmds.Add(new("puml.copyStandalone", "PlantUML: Copy Standalone Source", "PlantUML", null, null, true, vm.CopyStandalonePlantUml));
+        }
+        if (vm.CurrentFilePath is { } activePath && vm.CanPromoteToModule(activePath))
+        {
+            cmds.Add(new("workbench.promote", "Workbench: Promote Sandbox File to Module\u2026", "Workbench", null, null, true, () => vm.RequestOpenPromoteSandbox(activePath)));
+            if (vm.CanCompareActiveWithModuleBaseline)
+                cmds.Add(new("workbench.compareBaseline", "Workbench: Compare Sandbox vs. Module Baseline", "Workbench", null, null, true, () => vm.CompareWithModuleBaseline(activePath)));
+        }
+        if (vm.WorkspaceFolderPath is not null && vm.CurrentFilePath is { } pinPath)
+        {
+            bool isPinned = vm.IsPinned(pinPath);
+            cmds.Add(new("workbench.pin", isPinned ? "Workbench: Unpin Active File" : "Workbench: Pin Active File", "Workbench", null, null, true, () => vm.TogglePinned(pinPath)));
+        }
+        if (vm.WorkspaceFolderPath is not null)
+            cmds.Add(new("workbench.impactMap", "Workspace: Open Impact Map\u2026", "Workbench", null, null, true, vm.RequestOpenImpactMap));
+        if (vm.IsGitRepository && vm.CurrentFilePath is not null)
+            cmds.Add(new("git.provenance", "Git: Inspect Exact File Provenance", "Git", null, null, true, vm.RequestOpenGitProvenance));
+        if (vm.HasActiveDocument && vm.DocumentMode == DiagramDocumentMode.Swagger)
+            cmds.Add(new("bridge.openapiToPuml", "OpenAPI: Generate PlantUML Overview", "Bridge", null, null, true, vm.ConvertActiveOpenApiToPlantUml));
+
         if (vm.IsCompareModeActive)
         {
+            cmds.Add(new("compare.exportMD", "Compare: Export Report as Markdown\u2026", "Compare", null, null, true, () =>
+            {
+                var dlg = new Microsoft.Win32.SaveFileDialog { Title = "Export Compare Report (Markdown)", Filter = "Markdown (*.md)|*.md", DefaultExt = ".md", FileName = "compare-report.md" };
+                if (dlg.ShowDialog() == true) vm.ExportCompareReport(dlg.FileName, asHtml: false);
+            }));
+            cmds.Add(new("compare.exportHTML", "Compare: Export Report as HTML\u2026", "Compare", null, null, true, () =>
+            {
+                var dlg = new Microsoft.Win32.SaveFileDialog { Title = "Export Compare Report (HTML)", Filter = "HTML (*.html)|*.html", DefaultExt = ".html", FileName = "compare-report.html" };
+                if (dlg.ShowDialog() == true) vm.ExportCompareReport(dlg.FileName, asHtml: true);
+            }));
             cmds.Add(new("compare.swap", "Swap Compare Base \u2194 Target", "Compare", null, null, true, vm.SwapCompareSides));
             cmds.Add(new("compare.exit", "Exit Compare Mode", "Compare", null, null, true, vm.ExitCompareMode));
             if (vm.CompareDocumentMode == DiagramDocumentMode.SqlDdl && !string.IsNullOrWhiteSpace(vm.CompareGeneratedMigrationSql))

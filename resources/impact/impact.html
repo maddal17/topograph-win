@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Workspace Impact Map</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    background: #f8fafc; color: #1e293b;
+  }
+  body.dark { background: #0d131d; color: #e2e8f0; }
+  #toolbar {
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    border-bottom: 1px solid rgba(148,163,184,0.3); font-size: 12px;
+    background: rgba(255,255,255,0.85);
+  }
+  body.dark #toolbar { background: rgba(15,23,42,0.9); }
+  select, input, button {
+    font: inherit; padding: 4px 8px; border-radius: 6px;
+    border: 1px solid rgba(148,163,184,0.45); background: transparent; color: inherit;
+  }
+  button { cursor: pointer; }
+  #canvas { width: 100%; height: calc(100% - 44px); display: block; cursor: grab; }
+  #empty {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    color: #64748b; font-size: 13px; text-align: center;
+  }
+  .node-label { font-size: 11px; pointer-events: none; user-select: none; }
+  .module-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.7; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="toolbar">
+  <strong>Impact Map</strong>
+  <select id="moduleFilter"><option value="__all__">All Modules</option></select>
+  <select id="kindFilter">
+    <option value="__all__">All Edges</option>
+    <option value="markdownLink">Markdown Links</option>
+    <option value="plantUMLInclude">PlantUML Includes</option>
+    <option value="bpmnCallActivity">BPMN CallActivities</option>
+    <option value="sqlForeignKey">SQL FKs</option>
+    <option value="sandboxOverride">Sandbox Overrides</option>
+  </select>
+  <input id="searchBox" type="text" placeholder="Filter file…" />
+  <span id="stats" style="margin-left:auto; opacity:0.75;"></span>
+  <button id="fitBtn" type="button">Fit</button>
+</div>
+<svg id="canvas"></svg>
+<div id="empty" style="display:none;">No cross-artifact links found yet in this workspace.</div>
+<script>
+(function () {
+  let graph = { nodes: [], edges: [] };
+  let panX = 0, panY = 0, scale = 1, dragging = false, sx = 0, sy = 0, spx = 0, spy = 0;
+
+  const svg = document.getElementById('canvas');
+  const modSel = document.getElementById('moduleFilter');
+  const kindSel = document.getElementById('kindFilter');
+  const searchBox = document.getElementById('searchBox');
+  const stats = document.getElementById('stats');
+  const empty = document.getElementById('empty');
+
+  const edgeColors = {
+    markdownLink: '#3b82f6',
+    plantUMLInclude: '#8b5cf6',
+    bpmnCallActivity: '#d97706',
+    sqlForeignKey: '#06b6d4',
+    sandboxOverride: '#16a34a'
+  };
+
+  function postHost(name, payload) {
+    if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers[name]) {
+      window.webkit.messageHandlers[name].postMessage(payload);
+    } else if (window.chrome && window.chrome.webview) {
+      window.chrome.webview.postMessage({ type: name, payload: payload });
+    }
+  }
+
+  function render() {
+    const mod = modSel.value;
+    const kind = kindSel.value;
+    const q = searchBox.value.trim().toLowerCase();
+
+    const filteredEdges = graph.edges.filter(e => kind === '__all__' || e.kind === kind);
+    const connected = new Set();
+    filteredEdges.forEach(e => { connected.add(e.from); connected.add(e.to); });
+
+    const filteredNodes = graph.nodes.filter(n => {
+      if (mod !== '__all__' && n.module !== mod) return false;
+      if (q && !n.id.toLowerCase().includes(q) && !n.label.toLowerCase().includes(q)) return false;
+      return connected.has(n.id) || q.length > 0 || mod !== '__all__';
+    });
+    const finalNodes = filteredNodes.length > 0 ? filteredNodes : graph.nodes;
+    const nodeIds = new Set(finalNodes.map(n => n.id));
+    const visibleEdges = filteredEdges.filter(e => nodeIds.has(e.from) && nodeIds.has(e.to));
+
+    stats.textContent = finalNodes.length + ' files · ' + visibleEdges.length + ' links';
+    empty.style.display = finalNodes.length === 0 ? 'block' : 'none';
+
+    const byMod = {};
+    finalNodes.forEach(n => { (byMod[n.module] ||= []).push(n); });
+    const modules = Object.keys(byMod).sort();
+
+    const pos = {};
+    const ns = 'http://www.w3.org/2000/svg';
+    svg.innerHTML = '';
+
+    const defs = document.createElementNS(ns, 'defs');
+    const marker = document.createElementNS(ns, 'marker');
+    marker.setAttribute('id', 'arr');
+    marker.setAttribute('markerWidth', '8');
+    marker.setAttribute('markerHeight', '6');
+    marker.setAttribute('refX', '7');
+    marker.setAttribute('refY', '3');
+    marker.setAttribute('orient', 'auto');
+    const poly = document.createElementNS(ns, 'polygon');
+    poly.setAttribute('points', '0 0, 8 3, 0 6');
+    poly.setAttribute('fill', '#64748b');
+    marker.appendChild(poly);
+    defs.appendChild(marker);
+    svg.appendChild(defs);
+
+    const g = document.createElementNS(ns, 'g');
+    g.setAttribute('transform', 'translate(' + panX + ',' + panY + ') scale(' + scale + ')');
+    svg.appendChild(g);
+
+    let colX = 36;
+    const colW = 240, rowH = 44;
+    modules.forEach(mName => {
+      const list = byMod[mName];
+      const boxH = Math.max(70, list.length * rowH + 34);
+      const rect = document.createElementNS(ns, 'rect');
+      rect.setAttribute('x', colX - 12);
+      rect.setAttribute('y', 24);
+      rect.setAttribute('width', colW);
+      rect.setAttribute('height', boxH);
+      rect.setAttribute('rx', 10);
+      rect.setAttribute('fill', document.body.classList.contains('dark') ? 'rgba(30,41,59,0.55)' : 'rgba(226,232,240,0.45)');
+      rect.setAttribute('stroke', 'rgba(148,163,184,0.4)');
+      g.appendChild(rect);
+
+      const mLbl = document.createElementNS(ns, 'text');
+      mLbl.setAttribute('x', colX);
+      mLbl.setAttribute('y', 44);
+      mLbl.setAttribute('class', 'module-label');
+      mLbl.setAttribute('fill', document.body.classList.contains('dark') ? '#cbd5e1' : '#334155');
+      mLbl.textContent = mName;
+      g.appendChild(mLbl);
+
+      list.forEach((n, idx) => {
+        const x = colX;
+        const y = 58 + idx * rowH;
+        pos[n.id] = { x: x, y: y, w: colW - 24, h: 30 };
+      });
+      colX += colW + 40;
+    });
+
+    visibleEdges.forEach(e => {
+      const a = pos[e.from], b = pos[e.to];
+      if (!a || !b) return;
+      const line = document.createElementNS(ns, 'line');
+      line.setAttribute('x1', a.x + a.w / 2);
+      line.setAttribute('y1', a.y + a.h / 2);
+      line.setAttribute('x2', b.x + b.w / 2);
+      line.setAttribute('y2', b.y + b.h / 2);
+      line.setAttribute('stroke', edgeColors[e.kind] || '#64748b');
+      line.setAttribute('stroke-width', e.kind === 'sandboxOverride' ? '2.2' : '1.4');
+      if (e.kind === 'sandboxOverride') line.setAttribute('stroke-dasharray', '5,3');
+      line.setAttribute('opacity', '0.75');
+      line.setAttribute('marker-end', 'url(#arr)');
+      g.appendChild(line);
+    });
+
+    finalNodes.forEach(n => {
+      const p = pos[n.id];
+      if (!p) return;
+      const ng = document.createElementNS(ns, 'g');
+      ng.style.cursor = 'pointer';
+      const r = document.createElementNS(ns, 'rect');
+      r.setAttribute('x', p.x);
+      r.setAttribute('y', p.y);
+      r.setAttribute('width', p.w);
+      r.setAttribute('height', p.h);
+      r.setAttribute('rx', 6);
+      r.setAttribute('fill', document.body.classList.contains('dark') ? '#1e293b' : '#ffffff');
+      r.setAttribute('stroke', n.isSandbox ? '#d97706' : '#3b82f6');
+      r.setAttribute('stroke-width', n.isSandbox ? '1.8' : '1.2');
+      ng.appendChild(r);
+
+      const t = document.createElementNS(ns, 'text');
+      t.setAttribute('x', p.x + 8);
+      t.setAttribute('y', p.y + 19);
+      t.setAttribute('class', 'node-label');
+      t.setAttribute('fill', document.body.classList.contains('dark') ? '#f1f5f9' : '#0f172a');
+      t.textContent = (n.isSandbox ? '[S] ' : '') + (n.label.length > 26 ? n.label.slice(0, 24) + '…' : n.label);
+      ng.appendChild(t);
+
+      ng.addEventListener('click', function () {
+        postHost('openNode', { relativePath: n.id });
+      });
+      g.appendChild(ng);
+    });
+  }
+
+  window.setImpactGraph = function (jsonStr, isDark) {
+    document.body.classList.toggle('dark', Boolean(isDark));
+    try { graph = JSON.parse(jsonStr); } catch (_) { graph = { nodes: [], edges: [] }; }
+    const mods = Array.from(new Set(graph.nodes.map(n => n.module))).sort();
+    modSel.innerHTML = '<option value="__all__">All Modules</option>' + mods.map(m => '<option value="' + m + '">' + m + '</option>').join('');
+    panX = 0; panY = 0; scale = 1;
+    render();
+  };
+
+  modSel.addEventListener('change', render);
+  kindSel.addEventListener('change', render);
+  searchBox.addEventListener('input', render);
+  document.getElementById('fitBtn').addEventListener('click', function () { panX = 0; panY = 0; scale = 1; render(); });
+
+  svg.addEventListener('mousedown', e => { dragging = true; sx = e.clientX; sy = e.clientY; spx = panX; spy = panY; });
+  window.addEventListener('mousemove', e => { if (!dragging) return; panX = spx + (e.clientX - sx); panY = spy + (e.clientY - sy); render(); });
+  window.addEventListener('mouseup', () => { dragging = false; });
+  svg.addEventListener('wheel', e => {
+    e.preventDefault();
+    if (e.metaKey || e.ctrlKey) {
+      scale = Math.max(0.3, Math.min(2.5, scale + (e.deltaY < 0 ? 0.1 : -0.1)));
+    } else {
+      panX -= e.deltaX; panY -= e.deltaY;
+    }
+    render();
+  }, { passive: false });
+})();
+</script>
+</body>
+</html>

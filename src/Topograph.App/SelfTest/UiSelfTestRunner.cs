@@ -190,6 +190,7 @@ internal static class UiSelfTestRunner
             File.WriteAllText(sqlInitPath, SqlDdlSupport.StarterEcommerceSqlDdl, Encoding.UTF8);
             File.WriteAllText(dbmlInitPath, SqlDdlSupport.StarterEcommerceDbml, Encoding.UTF8);
             File.WriteAllText(Path.Combine(workspaceDir, "config.json"), JsonDataSupport.StarterJson, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(workspaceDir, "flow.mmd"), MermaidSupport.BlankFlowchart, Encoding.UTF8);
 
             // Init git repo with initial commit so Extended view + Git Compare work
             RunGit(workspaceDir, "init");
@@ -1139,6 +1140,122 @@ internal static class UiSelfTestRunner
                 AssertTrue(vm.OpenEditorsList.Count < beforeTabs || !vm.HasActiveDocument, "CloseActiveTab did not close active tab");
 
                 return $"CompareSnapshot SQL OK, MD Outline ({outlineCtrl.HeadingCount}h/{outlineCtrl.DiagramBlockCount}d), HTML ({html.Length}B) + PDF ({pdfHeader.Length}B) OK, Editor utilities & Ctrl+W CloseTab OK";
+            });
+
+            // 20. Mermaid 11, Frontmatter + Embedded Mermaid, Workbench Topology, Impact Map, OpenAPI->PUML & Compare Report
+            await RunSection("20. Mermaid 11, Workbench, Impact Map & Bridge", async () =>
+            {
+                // 1) Offline Mermaid 11 WebView2 render + SVG/PNG export
+                vm.CreateBlankMermaidDiagram();
+                await PumpDispatcherAsync(150);
+                var mmdSw = Stopwatch.StartNew();
+                while (mmdSw.Elapsed < TimeSpan.FromSeconds(25))
+                {
+                    if (!vm.IsRendering && vm.DiagramPixelWidth > 20 && vm.DiagramPixelHeight > 20) break;
+                    await PumpDispatcherAsync(150);
+                }
+                AssertTrue(vm.DocumentMode == DiagramDocumentMode.Mermaid && vm.DiagramPixelWidth > 20,
+                    $"Mermaid WebView2 render failed (w={vm.DiagramPixelWidth}, h={vm.DiagramPixelHeight}, err='{vm.SyntaxError?.Message}')");
+                var mmdSvg = await window.MermaidPreviewControl.ExportSvgAsync();
+                AssertTrue(mmdSvg.Contains("<svg", StringComparison.OrdinalIgnoreCase), "Mermaid SVG export missing <svg");
+                var mmdPng = await window.MermaidPreviewControl.ExportPngBytesAsync(1.5);
+                AssertTrue(mmdPng.Length > 100 && mmdPng[0] == 0x89, "Mermaid PNG export invalid");
+
+                var prevMmdRev = vm.WebPreviewRevision;
+                vm.UpdateCodeFromEditor(MermaidSupport.BlankFlowchart + "\n  D --> E[Cache]");
+                var mmdEditSw = Stopwatch.StartNew();
+                while (mmdEditSw.Elapsed < TimeSpan.FromSeconds(10))
+                {
+                    if (vm.WebPreviewRevision > prevMmdRev && !vm.IsRendering) break;
+                    await PumpDispatcherAsync(100);
+                }
+                AssertTrue(vm.WebPreviewRevision > prevMmdRev && !vm.IsRendering && vm.SyntaxError is null,
+                    $"Mermaid live editor refresh failed (rev {prevMmdRev}->{vm.WebPreviewRevision}, err='{vm.SyntaxError?.Message}')");
+
+                // 2) Markdown YAML Frontmatter bar + embedded Mermaid SVG
+                var mdFmPath = Path.Combine(tempRoot, "frontmatter-mermaid.md");
+                File.WriteAllText(mdFmPath, """
+                    ---
+                    title: "Architecture Spec"
+                    owner: Platform
+                    ---
+                    # Architecture Spec
+
+                    ```mermaid
+                    flowchart LR
+                      Client --> API --> DB
+                    ```
+                    """);
+                vm.OpenFile(mdFmPath, asPreview: false);
+                await PumpDispatcherAsync(250);
+                bool hasFm = false;
+                int mdMmdCount = 0;
+                var fmSw = Stopwatch.StartNew();
+                while (fmSw.Elapsed < TimeSpan.FromSeconds(25))
+                {
+                    hasFm = await window.MarkdownPreviewControl.HasFrontmatterBarAsync();
+                    mdMmdCount = await window.MarkdownPreviewControl.InspectEmbeddedMermaidCountAsync();
+                    if (hasFm && mdMmdCount >= 1) break;
+                    await PumpDispatcherAsync(150);
+                }
+                AssertTrue(hasFm, "Markdown YAML frontmatter bar did not render");
+                AssertTrue(mdMmdCount >= 1, $"Expected >=1 embedded Mermaid SVG in Markdown, got {mdMmdCount}");
+
+                // 3) Pinned files, scope filter & Sandbox baseline compare + Compare Report export
+                var modDir = Path.Combine(workspaceDir, "payments");
+                var sbDir = Path.Combine(modDir, "sandbox");
+                Directory.CreateDirectory(sbDir);
+                var basePuml = Path.Combine(modDir, "flow.puml");
+                var sbPuml = Path.Combine(sbDir, "flow.puml");
+                File.WriteAllText(basePuml, "@startuml\nA -> B : v1\n@enduml");
+                File.WriteAllText(sbPuml, "@startuml\nA -> B : v2\nB -> C : audit\n@enduml");
+                vm.RefreshWorkspaceTree(silent: true);
+                vm.TogglePinned(sbPuml);
+                AssertTrue(vm.IsPinned(sbPuml), "Expected sandbox file to be pinned");
+                vm.ExplorerScopeFilter = WorkspaceScopeFilter.Sandbox;
+                await PumpDispatcherAsync(60);
+                vm.ExplorerScopeFilter = WorkspaceScopeFilter.All;
+                vm.TogglePinned(sbPuml);
+
+                vm.OpenFile(sbPuml, asPreview: false);
+                AssertTrue(vm.CanPromoteToModule(sbPuml), "Sandbox file should be promotable");
+                AssertTrue(vm.CanCompareActiveWithModuleBaseline, "Sandbox file should detect module baseline");
+                vm.CompareWithModuleBaseline(sbPuml);
+                var cmpSw = Stopwatch.StartNew();
+                while (cmpSw.Elapsed < TimeSpan.FromSeconds(15))
+                {
+                    if (!vm.IsCompareComputing && vm.CompareReport is not null) break;
+                    await PumpDispatcherAsync(100);
+                }
+                var mdRepPath = Path.Combine(tempRoot, "compare-out.md");
+                var htmlRepPath = Path.Combine(tempRoot, "compare-out.html");
+                vm.ExportCompareReport(mdRepPath, asHtml: false);
+                vm.ExportCompareReport(htmlRepPath, asHtml: true);
+                AssertTrue(File.Exists(mdRepPath) && File.ReadAllText(mdRepPath).Contains("# Compare Report"), "Compare MD report export failed");
+                AssertTrue(File.Exists(htmlRepPath) && File.ReadAllText(htmlRepPath).Contains("<!DOCTYPE html>"), "Compare HTML report export failed");
+                vm.ExitCompareMode();
+
+                // 4) OpenAPI -> PlantUML Overview conversion
+                var apiPath = Path.Combine(tempRoot, "mini-openapi.json");
+                File.WriteAllText(apiPath, """{"openapi":"3.0.3","info":{"title":"Mini","version":"1.0"},"paths":{"/ping":{"get":{"tags":["Health"],"summary":"Ping"}}}}""");
+                vm.OpenFile(apiPath, asPreview: false);
+                await PumpDispatcherAsync(80);
+                vm.ConvertActiveOpenApiToPlantUml();
+                await PumpDispatcherAsync(80);
+                AssertTrue(vm.DocumentMode == DiagramDocumentMode.PlantUML && vm.SourceCode.Contains("GET /ping : Ping"),
+                    "OpenAPI to PlantUML conversion failed");
+
+                // 5) Workspace Impact Map graph + window lifecycle
+                await vm.RefreshImpactMapAsync();
+                AssertTrue(vm.ImpactGraphJson.Contains("sandboxOverride", StringComparison.Ordinal),
+                    "Impact map missing sandboxOverride edge");
+                var impactWin = new WorkspaceImpactMapWindow(vm) { Owner = window };
+                impactWin.Show();
+                await PumpDispatcherAsync(250);
+                impactWin.Close();
+                await PumpDispatcherAsync(100);
+
+                return $"Mermaid ({vm.DiagramPixelWidth}px/SVG {mmdSvg.Length}B/PNG {mmdPng.Length}B), MD FM+MMD OK, Pin/Scope/Baseline/Reports OK, OpenAPI->PUML OK, ImpactMap OK";
             });
         }
         finally

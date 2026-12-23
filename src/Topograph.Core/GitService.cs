@@ -74,6 +74,10 @@ public sealed record GitCommitEntry(
     IReadOnlyList<string> Refs)
 {
     public string Id => Hash;
+    public bool IsPromoteCommit => Subject.Trim().StartsWith("promote(", StringComparison.OrdinalIgnoreCase);
+    public string IsoDate => Timestamp > 0
+        ? DateTimeOffset.FromUnixTimeSeconds(Timestamp).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+        : string.Empty;
 }
 
 public sealed record GitCommitFileChange(
@@ -101,7 +105,100 @@ public sealed record GitCommitFileChange(
 public sealed record GitFileLastCommit(
     long Timestamp,
     string RelativeDate,
-    string Subject);
+    string Subject,
+    string Hash = "",
+    string ShortHash = "",
+    string AuthorName = "")
+{
+    public string EffectiveShortHash => string.IsNullOrEmpty(ShortHash) && Hash.Length >= 7 ? Hash[..7] : ShortHash;
+    public bool IsPromoteCommit => Subject.Trim().StartsWith("promote(", StringComparison.OrdinalIgnoreCase);
+    public string IsoDate => Timestamp > 0
+        ? DateTimeOffset.FromUnixTimeSeconds(Timestamp).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+        : string.Empty;
+}
+
+public sealed record GitDetailedCommit
+{
+    public string Hash { get; init; } = string.Empty;
+    public string ShortHash { get; init; } = string.Empty;
+    public string AuthorName { get; init; } = string.Empty;
+    public long Timestamp { get; init; }
+    public string IsoDate { get; init; } = string.Empty;
+    public string RelativeDate { get; init; } = string.Empty;
+    public string Subject { get; init; } = string.Empty;
+    public string Body { get; init; } = string.Empty;
+    public string? PromotedFrom { get; init; }
+    public bool IsPromoteCommit { get; init; }
+
+    public GitDetailedCommit(
+        string hash,
+        string shortHash,
+        string authorName,
+        long timestamp,
+        string relativeDate,
+        string subject,
+        string body)
+    {
+        Hash = hash;
+        ShortHash = string.IsNullOrEmpty(shortHash) && hash.Length >= 7 ? hash[..7] : shortHash;
+        AuthorName = authorName;
+        Timestamp = timestamp;
+        IsoDate = timestamp > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(timestamp).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            : string.Empty;
+        RelativeDate = relativeDate;
+        Subject = subject;
+        Body = (body ?? string.Empty).Trim();
+
+        string? detectedFrom = null;
+        foreach (var line in Body.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var trimmed = line.Trim();
+            if (trimmed.StartsWith("promoted-from:", StringComparison.OrdinalIgnoreCase))
+            {
+                var val = trimmed["promoted-from:".Length..].Trim();
+                if (val.Length > 0)
+                {
+                    detectedFrom = val;
+                    break;
+                }
+            }
+        }
+        PromotedFrom = detectedFrom;
+        IsPromoteCommit = subject.Trim().StartsWith("promote(", StringComparison.OrdinalIgnoreCase) || detectedFrom is not null;
+    }
+}
+
+public sealed record GitFileProvenance(
+    string RelativePath,
+    GitChangeStatus? WorkingStatus,
+    GitDetailedCommit? LatestCommit,
+    GitDetailedCommit? LatestPromoteCommit,
+    IReadOnlyList<GitDetailedCommit> RecentCommits)
+{
+    public bool IsPromotedAhead => LatestCommit?.IsPromoteCommit == true;
+}
+
+public sealed record GitPromotedFilePair(
+    string SourceRelativePath,
+    string DestinationRelativePath,
+    string SourcePath,
+    string DestinationPath,
+    string ModuleName,
+    bool ReplacedExistingBaseline);
+
+public sealed record GitPromotionResult(
+    IReadOnlyList<GitPromotedFilePair> PromotedFiles,
+    string? CommitHash,
+    string? CommitShortHash,
+    string? CommitSubject,
+    long? CommitTimestamp,
+    IReadOnlyList<string>? Warnings = null)
+{
+    public IReadOnlyList<string> SafeWarnings => Warnings ?? [];
+}
+
+public sealed class GitPromotionException(string message) : Exception(message);
 
 public sealed record GitCommandResult(
     bool Succeeded,
@@ -157,15 +254,15 @@ public static class GitService
 {
     private const string LogFormat = "%H%x1f%h%x1f%an%x1f%at%x1f%ar%x1f%D%x1f%s";
 
-    public static GitRepositorySnapshot InspectRepository(string workspacePath, int maxCommits = 40)
+    public static GitRepositorySnapshot InspectRepository(string workspacePath, int maxCommits = 40, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(workspacePath) || !Directory.Exists(workspacePath))
+        if (cancellationToken.IsCancellationRequested || string.IsNullOrWhiteSpace(workspacePath) || !Directory.Exists(workspacePath))
         {
             return GitRepositorySnapshot.NotAGitRepo;
         }
 
-        var topRes = RunGit(["rev-parse", "--show-toplevel"], workspacePath);
-        if (topRes.ExitCode != 0)
+        var topRes = RunGit(["rev-parse", "--show-toplevel"], workspacePath, noOptionalLocks: true);
+        if (topRes.ExitCode != 0 || cancellationToken.IsCancellationRequested)
         {
             return GitRepositorySnapshot.NotAGitRepo;
         }
@@ -178,7 +275,8 @@ public static class GitService
 
         var repoRootPath = Path.GetFullPath(rootRaw);
         var fullWorkspace = Path.GetFullPath(workspacePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-        var prefixRes = RunGit(["rev-parse", "--show-prefix"], fullWorkspace);
+        var prefixRes = RunGit(["rev-parse", "--show-prefix"], fullWorkspace, noOptionalLocks: true);
+        if (cancellationToken.IsCancellationRequested) return GitRepositorySnapshot.NotAGitRepo;
         if (prefixRes.ExitCode == 0)
         {
             var relPrefix = prefixRes.Stdout.Trim().Trim('/');
@@ -202,16 +300,17 @@ public static class GitService
             }
         }
 
+        if (cancellationToken.IsCancellationRequested) return GitRepositorySnapshot.NotAGitRepo;
         string branchName = "main";
         bool isDetachedHead = false;
-        var symRes = RunGit(["symbolic-ref", "--quiet", "--short", "HEAD"], repoRootPath);
+        var symRes = RunGit(["symbolic-ref", "--quiet", "--short", "HEAD"], repoRootPath, noOptionalLocks: true);
         if (symRes.ExitCode == 0 && !string.IsNullOrWhiteSpace(symRes.Stdout))
         {
             branchName = symRes.Stdout.Trim();
         }
         else
         {
-            var headRes = RunGit(["rev-parse", "--short", "HEAD"], repoRootPath);
+            var headRes = RunGit(["rev-parse", "--short", "HEAD"], repoRootPath, noOptionalLocks: true);
             if (headRes.ExitCode == 0 && !string.IsNullOrWhiteSpace(headRes.Stdout))
             {
                 branchName = headRes.Stdout.Trim();
@@ -219,10 +318,11 @@ public static class GitService
             }
         }
 
-        var upstreamRes = RunGit(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], repoRootPath);
+        if (cancellationToken.IsCancellationRequested) return GitRepositorySnapshot.NotAGitRepo;
+        var upstreamRes = RunGit(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], repoRootPath, noOptionalLocks: true);
         bool hasUpstream = upstreamRes.ExitCode == 0;
 
-        var remotesRes = RunGit(["remote"], repoRootPath);
+        var remotesRes = RunGit(["remote"], repoRootPath, noOptionalLocks: true);
         bool hasRemote = remotesRes.ExitCode == 0
             && remotesRes.Stdout.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length > 0;
 
@@ -230,7 +330,7 @@ public static class GitService
         int behindCount = 0;
         if (hasUpstream)
         {
-            var abRes = RunGit(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], repoRootPath);
+            var abRes = RunGit(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], repoRootPath, noOptionalLocks: true);
             if (abRes.ExitCode == 0 && !string.IsNullOrWhiteSpace(abRes.Stdout))
             {
                 var parts = abRes.Stdout.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -242,7 +342,8 @@ public static class GitService
             }
         }
 
-        var branchesRes = RunGit(["for-each-ref", "--format=%(refname:short)", "refs/heads"], repoRootPath);
+        if (cancellationToken.IsCancellationRequested) return GitRepositorySnapshot.NotAGitRepo;
+        var branchesRes = RunGit(["for-each-ref", "--format=%(refname:short)", "refs/heads"], repoRootPath, noOptionalLocks: true);
         var localBranches = branchesRes.ExitCode == 0
             ? branchesRes.Stdout
                 .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -250,7 +351,8 @@ public static class GitService
                 .ToList()
             : new List<string>();
 
-        var statusRes = RunGit(["status", "--porcelain=v1", "-z", "-uall"], repoRootPath);
+        if (cancellationToken.IsCancellationRequested) return GitRepositorySnapshot.NotAGitRepo;
+        var statusRes = RunGit(["status", "--porcelain=v1", "-z", "-uall"], repoRootPath, noOptionalLocks: true);
         var changes = statusRes.ExitCode == 0 ? ParsePorcelainStatus(statusRes.Stdout, repoRootPath) : [];
         var statusMap = new Dictionary<string, GitChangeStatus>(
             changes.Count,
@@ -260,9 +362,12 @@ public static class GitService
             statusMap[item.CanonicalPath] = item.EffectiveStatus;
         }
 
-        var logRes = RunGit(["log", "-n", maxCommits.ToString(), $"--format={LogFormat}"], repoRootPath);
+        if (cancellationToken.IsCancellationRequested) return GitRepositorySnapshot.NotAGitRepo;
+        var logRes = RunGit(["log", "-n", maxCommits.ToString(), $"--format={LogFormat}"], repoRootPath, noOptionalLocks: true);
         var commits = logRes.ExitCode == 0 ? ParseCommitLog(logRes.Stdout) : [];
-        var fileLastCommits = FetchFileLastCommits(repoRootPath, maxCommits: 500);
+        if (cancellationToken.IsCancellationRequested) return GitRepositorySnapshot.NotAGitRepo;
+        var fileLastCommits = FetchFileLastCommits(repoRootPath, maxCommits: 500, cancellationToken: cancellationToken);
+        if (cancellationToken.IsCancellationRequested) return GitRepositorySnapshot.NotAGitRepo;
 
         return new GitRepositorySnapshot(
             IsGitRepo: true,
@@ -280,14 +385,16 @@ public static class GitService
             FileLastCommitByCanonicalPath: fileLastCommits);
     }
 
-    public static IReadOnlyDictionary<string, GitFileLastCommit> FetchFileLastCommits(string repoRootPath, int maxCommits = 500)
+    public static IReadOnlyDictionary<string, GitFileLastCommit> FetchFileLastCommits(string repoRootPath, int maxCommits = 500, CancellationToken cancellationToken = default)
     {
         var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
         var result = new Dictionary<string, GitFileLastCommit>(comparer);
+        if (cancellationToken.IsCancellationRequested) return result;
         var logRes = RunGit(
-            ["log", "-m", "--first-parent", "-n", maxCommits.ToString(), "--name-only", "-z", "--format=%x1e%at%x1f%ar%x1f%s%x1f"],
-            repoRootPath);
-        if (logRes.ExitCode != 0 || string.IsNullOrEmpty(logRes.Stdout))
+            ["log", "-m", "--first-parent", "-n", maxCommits.ToString(), "--name-only", "-z", "--format=%x1e%H%x1f%h%x1f%an%x1f%at%x1f%ar%x1f%s%x1f"],
+            repoRootPath,
+            noOptionalLocks: true);
+        if (cancellationToken.IsCancellationRequested || logRes.ExitCode != 0 || string.IsNullOrEmpty(logRes.Stdout))
         {
             return result;
         }
@@ -298,12 +405,15 @@ public static class GitService
             var tokens = record.Split('\0', StringSplitOptions.None);
             if (tokens.Length == 0) continue;
             var fields = tokens[0].Split('\u001F');
-            if (fields.Length < 3) continue;
+            if (fields.Length < 6) continue;
 
-            _ = long.TryParse(fields[0], out var ts);
-            var relDate = fields[1];
-            var subject = fields[2];
-            var commitInfo = new GitFileLastCommit(ts, relDate, subject);
+            var hash = fields[0];
+            var shortHash = fields[1];
+            var authorName = fields[2];
+            _ = long.TryParse(fields[3], out var ts);
+            var relDate = fields[4];
+            var subject = fields[5];
+            var commitInfo = new GitFileLastCommit(ts, relDate, subject, hash, shortHash, authorName);
 
             for (int i = 1; i < tokens.Length; i++)
             {
@@ -317,31 +427,248 @@ public static class GitService
         return result;
     }
 
+    public static GitFileProvenance? FileProvenance(string filePath, string repoRootPath, int maxCommits = 20)
+    {
+        var relPath = RelativePath(filePath, repoRootPath);
+        if (string.IsNullOrEmpty(relPath)) return null;
+
+        var statusRes = RunGit(["status", "--porcelain=v1", "-z", "--", relPath], repoRootPath, noOptionalLocks: true);
+        var workingStatus = statusRes.ExitCode == 0
+            ? ParsePorcelainStatus(statusRes.Stdout, repoRootPath).FirstOrDefault()?.EffectiveStatus
+            : null;
+
+        const string detailedFormat = "%x1e%H%x1f%h%x1f%an%x1f%at%x1f%ar%x1f%s%x1f%b";
+        var logRes = RunGit(
+            ["log", "--follow", "-n", Math.Max(1, maxCommits).ToString(), $"--format={detailedFormat}", "--", relPath],
+            repoRootPath,
+            noOptionalLocks: true);
+        var recent = logRes.ExitCode == 0 ? ParseDetailedCommitLog(logRes.Stdout) : [];
+        var latestPromote = recent.FirstOrDefault(c => c.IsPromoteCommit);
+
+        if (latestPromote is null)
+        {
+            var promoteRes = RunGit(
+                ["log", "--follow", "--grep=^promote(\\|Promoted-From:", "-i", "-n", "1", $"--format={detailedFormat}", "--", relPath],
+                repoRootPath,
+                noOptionalLocks: true);
+            if (promoteRes.ExitCode == 0)
+                latestPromote = ParseDetailedCommitLog(promoteRes.Stdout).FirstOrDefault();
+        }
+
+        return new GitFileProvenance(
+            RelativePath: relPath,
+            WorkingStatus: workingStatus,
+            LatestCommit: recent.FirstOrDefault(),
+            LatestPromoteCommit: latestPromote,
+            RecentCommits: recent);
+    }
+
+    public static GitPromotionResult PromoteSandboxFiles(
+        IReadOnlyList<string> sandboxFilePaths,
+        string workspaceRoot,
+        string sandboxFolderName = "sandbox",
+        string? summary = null,
+        bool createCommit = true)
+    {
+        if (sandboxFilePaths.Count == 0)
+            throw new GitPromotionException("No sandbox files were selected to promote.");
+
+        var effectiveSandboxName = string.IsNullOrWhiteSpace(sandboxFolderName) ? "sandbox" : sandboxFolderName.Trim('/', ' ');
+        if (effectiveSandboxName.Length == 0) effectiveSandboxName = "sandbox";
+
+        var wsRoot = Path.GetFullPath(workspaceRoot);
+        var wsCanon = WorkspaceScanner.CanonicalPath(wsRoot);
+        var sep = wsCanon.EndsWith(Path.DirectorySeparatorChar) ? string.Empty : Path.DirectorySeparatorChar.ToString();
+        var wsPrefix = wsCanon + sep;
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+        var expandedFiles = new List<string>();
+        var seenCanon = new HashSet<string>(comparison == StringComparison.OrdinalIgnoreCase ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var rawPath in sandboxFilePaths)
+        {
+            var full = Path.GetFullPath(rawPath);
+            if (Directory.Exists(full))
+            {
+                foreach (var child in Directory.EnumerateFiles(full, "*", SearchOption.AllDirectories))
+                {
+                    if (Path.GetFileName(child).StartsWith('.')) continue;
+                    var c = WorkspaceScanner.CanonicalPath(child);
+                    if (seenCanon.Add(c)) expandedFiles.Add(Path.GetFullPath(child));
+                }
+            }
+            else if (File.Exists(full))
+            {
+                var c = WorkspaceScanner.CanonicalPath(full);
+                if (seenCanon.Add(c)) expandedFiles.Add(full);
+            }
+            else
+            {
+                throw new GitPromotionException($"File does not exist: {full}");
+            }
+        }
+
+        if (expandedFiles.Count == 0)
+            throw new GitPromotionException("No sandbox files were selected to promote.");
+
+        var pairs = new List<GitPromotedFilePair>();
+        foreach (var srcPath in expandedFiles)
+        {
+            var srcCanon = WorkspaceScanner.CanonicalPath(srcPath);
+            if (!srcCanon.StartsWith(wsPrefix, comparison))
+                throw new GitPromotionException($"'{srcPath}' is not inside a module sandbox folder (<module>/{effectiveSandboxName}/<file>).");
+
+            var rel = srcCanon[wsPrefix.Length..].Replace('\\', '/');
+            var parts = rel.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3 || !string.Equals(parts[1], effectiveSandboxName, StringComparison.OrdinalIgnoreCase))
+                throw new GitPromotionException($"'{rel}' is not inside a module sandbox folder (<module>/{effectiveSandboxName}/<file>).");
+
+            var actualRel = Path.GetRelativePath(wsRoot, srcPath).Replace('\\', '/');
+            var actualParts = actualRel.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var moduleName = actualParts[0];
+            var dstRel = string.Join('/', new[] { moduleName }.Concat(actualParts.Skip(2)));
+            var dstPath = Path.GetFullPath(Path.Combine(wsRoot, dstRel.Replace('/', Path.DirectorySeparatorChar)));
+            bool replaced = File.Exists(dstPath);
+
+            pairs.Add(new GitPromotedFilePair(actualRel, dstRel, srcPath, dstPath, moduleName, replaced));
+        }
+
+        foreach (var pair in pairs)
+        {
+            try
+            {
+                var data = File.ReadAllBytes(pair.SourcePath);
+                var dstDir = Path.GetDirectoryName(pair.DestinationPath);
+                if (!string.IsNullOrEmpty(dstDir)) Directory.CreateDirectory(dstDir);
+                File.WriteAllBytes(pair.DestinationPath, data);
+                File.Delete(pair.SourcePath);
+            }
+            catch (Exception ex)
+            {
+                throw new GitPromotionException($"Failed to promote {pair.SourceRelativePath} \u2192 {pair.DestinationRelativePath}: {ex.Message}");
+            }
+        }
+
+        if (!createCommit)
+        {
+            return new GitPromotionResult(pairs, null, null, null, null);
+        }
+
+        var topRes = RunGit(["rev-parse", "--show-toplevel"], wsRoot, noOptionalLocks: true);
+        if (topRes.ExitCode != 0 || string.IsNullOrWhiteSpace(topRes.Stdout))
+        {
+            return new GitPromotionResult(
+                pairs, null, null, null, null,
+                ["Workspace is not a Git repository; files promoted without creating a commit."]);
+        }
+
+        var repoRoot = Path.GetFullPath(topRes.Stdout.Trim());
+        var uniqueModules = pairs.Select(p => p.ModuleName).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(m => m, StringComparer.OrdinalIgnoreCase).ToList();
+        var scope = uniqueModules.Count == 1 ? uniqueModules[0] : "workspace";
+        var trimmedSummary = (summary ?? string.Empty).Trim();
+        string subjectText;
+        if (trimmedSummary.Length > 0)
+        {
+            subjectText = trimmedSummary.StartsWith("promote(", StringComparison.OrdinalIgnoreCase)
+                ? trimmedSummary
+                : $"promote({scope}): {trimmedSummary}";
+        }
+        else if (pairs.Count == 1)
+        {
+            var action = pairs[0].ReplacedExistingBaseline ? "update" : "add";
+            subjectText = $"promote({scope}): {action} {Path.GetFileName(pairs[0].DestinationPath)}";
+        }
+        else
+        {
+            subjectText = $"promote({scope}): promote {pairs.Count} file(s) from {effectiveSandboxName}";
+        }
+
+        var pathArgs = new List<string>();
+        foreach (var pair in pairs)
+        {
+            var dstRepoRel = RelativePath(pair.DestinationPath, repoRoot);
+            if (!string.IsNullOrEmpty(dstRepoRel)) pathArgs.Add(dstRepoRel);
+
+            var srcRepoRel = RelativePath(pair.SourcePath, repoRoot);
+            if (!string.IsNullOrEmpty(srcRepoRel)) pathArgs.Add(srcRepoRel);
+        }
+
+        var stageArgs = new List<string> { "add", "-A", "--" };
+        stageArgs.AddRange(pathArgs);
+        var stageRes = RunGit(stageArgs, repoRoot);
+        if (stageRes.ExitCode != 0)
+        {
+            var err = string.IsNullOrWhiteSpace(stageRes.Stderr) ? "git add failed" : stageRes.Stderr.Trim();
+            throw new GitPromotionException($"Files were promoted, but creating the Git commit failed: {err}");
+        }
+
+        var trailerLines = string.Join('\n', pairs.Select(p => $"Promoted-From: {p.SourceRelativePath}"));
+        var fullMessage = $"{subjectText}\n\n{trailerLines}";
+        var commitArgs = new List<string> { "commit", "-m", fullMessage, "--" };
+        commitArgs.AddRange(pathArgs);
+        var commitRes = RunGit(commitArgs, repoRoot);
+        if (commitRes.ExitCode != 0)
+        {
+            var err = !string.IsNullOrWhiteSpace(commitRes.Stderr)
+                ? commitRes.Stderr.Trim()
+                : !string.IsNullOrWhiteSpace(commitRes.Stdout)
+                    ? commitRes.Stdout.Trim()
+                    : "git commit failed";
+            throw new GitPromotionException($"Files were promoted, but creating the Git commit failed: {err}");
+        }
+
+        var fullHash = RunGit(["rev-parse", "HEAD"], repoRoot, noOptionalLocks: true).Stdout.Trim();
+        var shortHash = RunGit(["rev-parse", "--short", "HEAD"], repoRoot, noOptionalLocks: true).Stdout.Trim();
+        long? ts = long.TryParse(RunGit(["log", "-1", "--format=%at"], repoRoot, noOptionalLocks: true).Stdout.Trim(), out var parsedTs) ? parsedTs : null;
+
+        return new GitPromotionResult(
+            pairs,
+            fullHash.Length == 0 ? null : fullHash,
+            shortHash.Length == 0 ? null : shortHash,
+            subjectText,
+            ts);
+    }
+
+    private static List<GitDetailedCommit> ParseDetailedCommitLog(string stdout)
+    {
+        if (string.IsNullOrEmpty(stdout)) return [];
+        var entries = new List<GitDetailedCommit>();
+        var records = stdout.Split('\u001E', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var rec in records)
+        {
+            var fields = rec.Split('\u001F');
+            if (fields.Length < 6) continue;
+            _ = long.TryParse(fields[3], out var ts);
+            var body = fields.Length >= 7 ? string.Join('\u001F', fields.Skip(6)) : string.Empty;
+            entries.Add(new GitDetailedCommit(fields[0], fields[1], fields[2], ts, fields[4], fields[5], body));
+        }
+        return entries;
+    }
+
     public static IReadOnlyList<GitCommitEntry> FileCommits(string filePath, string repoRootPath, int maxCommits = 30)
     {
         var relPath = RelativePath(filePath, repoRootPath);
         if (string.IsNullOrEmpty(relPath)) return [];
 
-        var logRes = RunGit(["log", "--follow", "-n", maxCommits.ToString(), $"--format={LogFormat}", "--", relPath], repoRootPath);
+        var logRes = RunGit(["log", "--follow", "-n", maxCommits.ToString(), $"--format={LogFormat}", "--", relPath], repoRootPath, noOptionalLocks: true);
         return logRes.ExitCode == 0 ? ParseCommitLog(logRes.Stdout) : [];
     }
 
     public static IReadOnlyList<GitCommitFileChange> CommitFiles(string hash, string repoRootPath)
     {
-        var res = RunGit(["diff-tree", "--no-commit-id", "--name-status", "-r", "-M", "-m", "--first-parent", "-z", "--root", hash], repoRootPath);
+        var res = RunGit(["diff-tree", "--no-commit-id", "--name-status", "-r", "-M", "-m", "--first-parent", "-z", "--root", hash], repoRootPath, noOptionalLocks: true);
         return res.ExitCode == 0 ? ParseDiffTree(res.Stdout, repoRootPath) : [];
     }
 
     public static string? FileContentAtRevision(string revision, string relativePath, string repoRootPath)
     {
         var normalized = relativePath.Replace('\\', '/');
-        var res = RunGit(["show", $"{revision}:{normalized}"], repoRootPath);
+        var res = RunGit(["show", $"{revision}:{normalized}"], repoRootPath, noOptionalLocks: true);
         return res.ExitCode == 0 ? res.Stdout : null;
     }
 
     public static string? ParentRevision(string hash, string repoRootPath)
     {
-        var res = RunGit(["rev-parse", "--verify", "--quiet", $"{hash}^"], repoRootPath);
+        var res = RunGit(["rev-parse", "--verify", "--quiet", $"{hash}^"], repoRootPath, noOptionalLocks: true);
         if (res.ExitCode != 0) return null;
         var trimmed = res.Stdout.Trim();
         return string.IsNullOrEmpty(trimmed) ? null : trimmed;
@@ -392,7 +719,7 @@ public static class GitService
         {
             return new GitCommandResult(true, 0, string.Empty, string.Empty);
         }
-        bool hasHead = RunGit(["rev-parse", "--verify", "--quiet", "HEAD"], repoRootPath).ExitCode == 0;
+        bool hasHead = RunGit(["rev-parse", "--verify", "--quiet", "HEAD"], repoRootPath, noOptionalLocks: true).ExitCode == 0;
         var args = hasHead
             ? new List<string> { "reset", "HEAD", "--" }
             : new List<string> { "rm", "--cached", "-f", "--" };
@@ -402,7 +729,7 @@ public static class GitService
 
     public static GitCommandResult UnstageAll(string repoRootPath)
     {
-        bool hasHead = RunGit(["rev-parse", "--verify", "--quiet", "HEAD"], repoRootPath).ExitCode == 0;
+        bool hasHead = RunGit(["rev-parse", "--verify", "--quiet", "HEAD"], repoRootPath, noOptionalLocks: true).ExitCode == 0;
         return hasHead
             ? MakeCommandResult(RunGit(["reset", "HEAD"], repoRootPath))
             : MakeCommandResult(RunGit(["rm", "--cached", "-r", "-f", "."], repoRootPath));
@@ -449,7 +776,7 @@ public static class GitService
 
         if (stageAllIfNoneStaged)
         {
-            var diffCheck = RunGit(["diff", "--cached", "--quiet"], repoRootPath);
+            var diffCheck = RunGit(["diff", "--cached", "--quiet"], repoRootPath, noOptionalLocks: true);
             if (diffCheck.ExitCode == 0)
             {
                 var stageRes = StageAll(repoRootPath);
@@ -465,13 +792,13 @@ public static class GitService
 
     public static GitCommandResult Push(string repoRootPath, string? branchName = null, bool setUpstreamIfNeeded = true)
     {
-        var upstreamCheck = RunGit(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], repoRootPath);
+        var upstreamCheck = RunGit(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"], repoRootPath, noOptionalLocks: true);
         if (upstreamCheck.ExitCode == 0 || !setUpstreamIfNeeded)
         {
             return MakeCommandResult(RunGit(["push"], repoRootPath));
         }
 
-        var remotesRes = RunGit(["remote"], repoRootPath);
+        var remotesRes = RunGit(["remote"], repoRootPath, noOptionalLocks: true);
         var remotes = remotesRes.Stdout
             .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         var remote = remotes.Contains("origin", StringComparer.Ordinal) ? "origin" : remotes.FirstOrDefault();
@@ -487,7 +814,7 @@ public static class GitService
         }
         else
         {
-            var symRes = RunGit(["symbolic-ref", "--quiet", "--short", "HEAD"], repoRootPath);
+            var symRes = RunGit(["symbolic-ref", "--quiet", "--short", "HEAD"], repoRootPath, noOptionalLocks: true);
             var sym = symRes.Stdout.Trim();
             if (symRes.ExitCode != 0 || sym.Length == 0)
             {
@@ -701,7 +1028,7 @@ public static class GitService
         return entries;
     }
 
-    private static (int ExitCode, string Stdout, string Stderr) RunGit(IReadOnlyList<string> arguments, string workingDirectory)
+    private static (int ExitCode, string Stdout, string Stderr) RunGit(IReadOnlyList<string> arguments, string workingDirectory, bool noOptionalLocks = false)
     {
         try
         {
@@ -716,6 +1043,10 @@ public static class GitService
                 StandardErrorEncoding = Encoding.UTF8
             };
             psi.Environment["GIT_TERMINAL_PROMPT"] = "0";
+            if (noOptionalLocks)
+            {
+                psi.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+            }
             psi.ArgumentList.Add("-c");
             psi.ArgumentList.Add("core.quotepath=false");
             foreach (var arg in arguments)

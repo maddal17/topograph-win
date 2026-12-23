@@ -766,4 +766,349 @@ public class TopographCoreTests
             try { Directory.Delete(tempRoot, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void MarkdownFrontmatterParser_ParsesScalarsListsAndNestedMaps()
+    {
+        const string md = """
+            ---
+            title: "Payment Flow"
+            owner: Core Team
+            tags: [payments, v2]
+            reviewers:
+              - alice
+              - bob
+            meta:
+              tier: 1
+              region: uz
+            ---
+            # Body Heading
+            """;
+
+        var parsed = MarkdownFrontmatterParser.Parse(md);
+        Assert.True(parsed.HasFrontmatter);
+        var dict = parsed.ToDictionary();
+        Assert.Equal("Payment Flow", dict["title"]);
+        Assert.Equal("Core Team", dict["owner"]);
+        Assert.Equal("payments, v2", dict["tags"]);
+        Assert.Equal("alice, bob", dict["reviewers"]);
+        Assert.Contains("tier: 1", dict["meta"]);
+        Assert.Contains("# Body Heading", parsed.Body);
+        Assert.Equal(12, parsed.BodyStartLine);
+    }
+
+    [Fact]
+    public void WorkspaceTopology_RolesCounterpartsAndPinnedStore()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"TopographTopologyTests-{Guid.NewGuid():N}");
+        var storePath = Path.Combine(tempRoot, "pins.json");
+        Directory.CreateDirectory(Path.Combine(tempRoot, "payments", "sandbox"));
+        Directory.CreateDirectory(Path.Combine(tempRoot, "common", "design-code"));
+        try
+        {
+            var cfg = new TopographLintConfig { DesignCodePath = "common/design-code" };
+            var baseline = Path.Combine(tempRoot, "payments", "flow.puml");
+            var draft = Path.Combine(tempRoot, "payments", "sandbox", "flow.puml");
+            var tpl = Path.Combine(tempRoot, "common", "design-code", "sequence.puml");
+            File.WriteAllText(baseline, "@startuml\nA -> B\n@enduml");
+            File.WriteAllText(draft, "@startuml\nA -> B\nB -> C\n@enduml");
+            File.WriteAllText(tpl, "@startuml\n' === Design Code Overrides ===\n!pragma layout smetana\n' === End Design Code Overrides ===\n@enduml");
+
+            var roleDraft = WorkspaceTopology.GetRole(draft, tempRoot, cfg);
+            Assert.True(roleDraft.IsSandbox);
+            Assert.Equal("payments", roleDraft.ModuleName);
+
+            var cp = WorkspaceTopology.GetCounterpart(draft, tempRoot, cfg);
+            Assert.NotNull(cp);
+            Assert.True(cp!.IsSandboxToCanonical);
+            Assert.True(cp.Exists);
+            Assert.Equal("payments/flow.puml", cp.RelativePath);
+
+            var resolvedTpl = WorkspaceTopology.ResolveDesignCodeTemplate("@startuml\nactor A\nA -> B\n@enduml", tempRoot, cfg);
+            Assert.Equal(tpl, resolvedTpl);
+
+            var pinned = PinnedFilesStore.TogglePin(tempRoot, draft, storePath);
+            Assert.Single(pinned);
+            Assert.Single(PinnedFilesStore.LoadPinnedPaths(tempRoot, storePath));
+            var unpinned = PinnedFilesStore.TogglePin(tempRoot, draft, storePath);
+            Assert.Empty(unpinned);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void DiagramParamsSyncEngine_ApplyDesignCode_PreservesBodyAndReplacesOverrides()
+    {
+        const string template = """
+            @startuml
+            ' === Topograph Parameters ===
+            skinparam defaultFontName Inter
+            ' === End Topograph Parameters ===
+            ' === Design Code Overrides ===
+            !pragma layout smetana
+            ' === End Design Code Overrides ===
+            A -> B : Ignored template body
+            @enduml
+            """;
+
+        const string target = """
+            ' Traceability comment
+            @startuml
+            ' === Design Code Overrides ===
+            ' old override
+            ' === End Design Code Overrides ===
+            title Order Flow
+            Alice -> Bob : Real message
+            @enduml
+            """;
+
+        var merged = DiagramParamsSyncEngine.ApplyDesignCode(template, target);
+        Assert.Contains("' Traceability comment", merged);
+        Assert.Contains("skinparam defaultFontName Inter", merged);
+        Assert.Contains("!pragma layout smetana", merged);
+        Assert.Contains("title Order Flow", merged);
+        Assert.Contains("Alice -> Bob : Real message", merged);
+        Assert.DoesNotContain("' old override", merged);
+        Assert.DoesNotContain("Ignored template body", merged);
+    }
+
+    [Fact]
+    public void WorkspaceLintEngine_ExtendedRulesAndSmetanaPrecedence()
+    {
+        const string seqWithDb = """
+            @startuml
+            actor Client
+            participant API
+            database DB
+            Client -> API : GET /orders
+            API -> DB : SELECT
+            @enduml
+            """;
+        Assert.False(WorkspaceLintEngine.RequiresSmetanaLayout(seqWithDb));
+
+        const string classDiag = """
+            @startuml
+            class Order {
+              +id: uuid
+            }
+            @enduml
+            """;
+        Assert.True(WorkspaceLintEngine.RequiresSmetanaLayout(classDiag));
+
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"TopographExtLint-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(tempRoot, "db", "generated"));
+        try
+        {
+            var cfg = new TopographLintConfig
+            {
+                PlantUmlRequireStandalone = true,
+                PlantUmlRequireSmetanaForGraphvizDiagrams = true,
+                CheckMarkdownLinks = true,
+                IgnoredPaths = [".git", "db/generated"]
+            };
+
+            var puml = Path.Combine(tempRoot, "class.puml");
+            File.WriteAllText(puml, "@startuml\n!include shared.puml\nclass Order\n@enduml");
+            var md = Path.Combine(tempRoot, "README.md");
+            File.WriteAllText(md, "# Doc\nSee [missing](./nope.md)\n```\n[ignored](./code.md)\n```");
+            var gen = Path.Combine(tempRoot, "db", "generated", "auto.sql");
+            File.WriteAllText(gen, "CREATE TABLE no_pk (name text);");
+
+            var report = WorkspaceLintEngine.LintWorkspace(tempRoot, [puml, md, gen], overrideConfig: cfg);
+            Assert.Contains(report.Issues, i => i.RuleId == "puml-standalone");
+            Assert.Contains(report.Issues, i => i.RuleId == "puml-smetana-required");
+            Assert.Contains(report.Issues, i => i.RuleId == "md-broken-link" && i.Message.Contains("nope.md"));
+            Assert.DoesNotContain(report.Issues, i => i.Message.Contains("code.md"));
+            Assert.DoesNotContain(report.Issues, i => i.RelativePath.Contains("db/generated"));
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void MermaidSupport_ValidationHighlightingAndDiff()
+    {
+        Assert.Equal(DiagramDocumentMode.Mermaid, BpmnSupport.DetectMode("flow.mmd", string.Empty));
+        Assert.Equal(DiagramDocumentMode.Mermaid, BpmnSupport.DetectMode(null, MermaidSupport.BlankFlowchart));
+        Assert.Null(MermaidValidator.Validate(MermaidSupport.BlankFlowchart));
+        Assert.Null(MermaidValidator.Validate(MermaidSupport.ErTemplate));
+        Assert.NotNull(MermaidValidator.Validate("flowchart LR\n  subgraph A\n    X --> Y"));
+
+        var tokens = MermaidSyntaxHighlighter.Tokenize("%% comment\nflowchart LR\n  A --> B");
+        Assert.Contains(tokens, t => t.Kind == PlantUmlTokenKind.Comment);
+        Assert.Contains(tokens, t => t.Kind == PlantUmlTokenKind.Keyword);
+        Assert.Contains(tokens, t => t.Kind == PlantUmlTokenKind.Arrow);
+
+        var diff = MermaidDiffEngine.Diff(
+            "sequenceDiagram\n  participant A\n  A->>B: Ping",
+            "sequenceDiagram\n  participant A\n  participant C\n  A->>B: Pong\n  B->>C: Notify");
+        Assert.Equal(CompareStrategy.MermaidStructuralDiff, diff.Strategy);
+        Assert.True(diff.Counts.Added >= 1);
+        Assert.True(diff.Counts.Modified >= 1);
+
+        var flowDiff = MermaidDiffEngine.Diff(
+            "flowchart TD\n  A[Start] --> B[End]",
+            "flowchart TD\n  A[Start] --> B[Process]\n  B -->|Next| C[Done]");
+        Assert.True(flowDiff.Counts.Added >= 2);
+        Assert.True(flowDiff.Counts.Modified >= 1);
+    }
+
+    [Fact]
+    public void OpenApiToPlantUml_And_CompareReportExporter()
+    {
+        const string openApi = """
+            {
+              "openapi": "3.0.3",
+              "info": { "title": "Orders API", "version": "1.2.0" },
+              "paths": {
+                "/orders": {
+                  "get": { "tags": ["Orders"], "summary": "List orders" }
+                }
+              },
+              "components": {
+                "schemas": {
+                  "Order": {
+                    "required": ["id"],
+                    "properties": {
+                      "id": { "type": "string" },
+                      "amount": { "type": "number" }
+                    }
+                  }
+                }
+              }
+            }
+            """;
+
+        var puml = OpenApiToPlantUmlConverter.Convert(openApi, includeSmetana: true);
+        Assert.Contains("!pragma layout smetana", puml);
+        Assert.Contains("title Orders API (v1.2.0)", puml);
+        Assert.Contains("GET /orders : List orders", puml);
+        Assert.Contains("* id : string", puml);
+
+        var report = MermaidDiffEngine.Diff("flowchart LR\n  A --> B", "flowchart LR\n  A --> C");
+        var md = CompareReportExporter.ToMarkdown(report, "base.mmd", "draft.mmd", "CREATE TABLE t (id int PRIMARY KEY);");
+        Assert.Contains("# Compare Report: base.mmd", md);
+        Assert.Contains("CREATE TABLE t", md);
+
+        var html = CompareReportExporter.ToHtml(report, "base.mmd", "draft.mmd");
+        Assert.Contains("<!DOCTYPE html>", html);
+        Assert.Contains("base.mmd", html);
+    }
+
+    [Fact]
+    public void WorkspaceImpactEngine_FindsAllEdgeKinds()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"TopographImpactTests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(tempRoot, "orders", "sandbox"));
+        Directory.CreateDirectory(Path.Combine(tempRoot, "users"));
+        try
+        {
+            File.WriteAllText(Path.Combine(tempRoot, "orders", "README.md"), "# Orders\nSee [flow](./flow.puml)");
+            File.WriteAllText(Path.Combine(tempRoot, "orders", "flow.puml"), "@startuml\n!include ../users/shared.iuml\nA -> B\n@enduml");
+            File.WriteAllText(Path.Combine(tempRoot, "orders", "sandbox", "flow.puml"), "@startuml\nA -> B\nB -> C\n@enduml");
+            File.WriteAllText(Path.Combine(tempRoot, "users", "shared.iuml"), "skinparam backgroundColor #FFFFFF");
+            File.WriteAllText(Path.Combine(tempRoot, "users", "users.sql"), "CREATE TABLE users (id uuid PRIMARY KEY);");
+            File.WriteAllText(Path.Combine(tempRoot, "orders", "orders.sql"), "CREATE TABLE orders (id uuid PRIMARY KEY, user_id uuid REFERENCES users(id));");
+
+            var graph = WorkspaceImpactEngine.BuildGraph(tempRoot);
+            Assert.Contains(graph.Edges, e => e.Kind == WorkspaceImpactEdgeKind.MarkdownLink);
+            Assert.Contains(graph.Edges, e => e.Kind == WorkspaceImpactEdgeKind.PlantUmlInclude);
+            Assert.Contains(graph.Edges, e => e.Kind == WorkspaceImpactEdgeKind.SandboxOverride);
+            Assert.Contains(graph.Edges, e => e.Kind == WorkspaceImpactEdgeKind.SqlForeignKey);
+
+            var sub = graph.Neighborhood("orders/flow.puml", maxHops: 1);
+            Assert.True(sub.Nodes.Count >= 3);
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task GitService_PromoteAndProvenance_And_McpServer_And_Cli()
+    {
+        var tempRoot = Path.Combine(Path.GetTempPath(), $"TopographPromoteMcp-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(tempRoot, "payments", "sandbox"));
+        try
+        {
+            static void RunGit(string cwd, params string[] args)
+            {
+                var psi = new ProcessStartInfo("git")
+                {
+                    WorkingDirectory = cwd,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true
+                };
+                foreach (var a in args) psi.ArgumentList.Add(a);
+                using var p = Process.Start(psi)!;
+                p.WaitForExit();
+                Assert.Equal(0, p.ExitCode);
+            }
+
+            RunGit(tempRoot, "init");
+            RunGit(tempRoot, "config", "user.name", "Topograph Test");
+            RunGit(tempRoot, "config", "user.email", "test@topograph.local");
+
+            var baseFile = Path.Combine(tempRoot, "payments", "flow.puml");
+            var draftFile = Path.Combine(tempRoot, "payments", "sandbox", "flow.puml");
+            File.WriteAllText(baseFile, "@startuml\nA -> B : v1\n@enduml");
+            RunGit(tempRoot, "add", ".");
+            RunGit(tempRoot, "commit", "-m", "Initial baseline");
+
+            File.WriteAllText(draftFile, "@startuml\nA -> B : v2\n@enduml");
+            RunGit(tempRoot, "add", ".");
+            RunGit(tempRoot, "commit", "-m", "Draft v2 in sandbox");
+
+            var promo = GitService.PromoteSandboxFiles([draftFile], tempRoot, "sandbox", "update flow v2", createCommit: true);
+            Assert.Single(promo.PromotedFiles);
+            Assert.False(File.Exists(draftFile));
+            Assert.True(Directory.Exists(Path.Combine(tempRoot, "payments", "sandbox")));
+            Assert.Contains("v2", File.ReadAllText(baseFile));
+            Assert.False(string.IsNullOrEmpty(promo.CommitHash));
+            Assert.Equal("promote(payments): update flow v2", promo.CommitSubject);
+
+            var prov = GitService.FileProvenance(baseFile, tempRoot);
+            Assert.NotNull(prov);
+            Assert.True(prov!.IsPromotedAhead);
+            Assert.Equal("payments/sandbox/flow.puml", prov.LatestCommit!.PromotedFrom);
+
+            // MCP Server unit checks
+            await using var server = new TopographMcpServer();
+            Assert.Null(await server.HandleJsonLineAsync("""{"jsonrpc":"2.0","method":"notifications/initialized"}"""));
+
+            var initResp = await server.HandleJsonLineAsync("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}""");
+            Assert.NotNull(initResp);
+            Assert.Contains("topograph", initResp);
+
+            var listResp = await server.HandleJsonLineAsync("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
+            Assert.NotNull(listResp);
+            Assert.Contains("topograph_workspace_catalog", listResp);
+            Assert.Contains("topograph_openapi_to_puml", listResp);
+            Assert.Contains("topograph_impact_map", listResp);
+
+            var wsJson = System.Text.Json.JsonSerializer.Serialize(tempRoot);
+            var catResp = await server.HandleJsonLineAsync("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"topograph_workspace_catalog\",\"arguments\":{\"workspace_path\":" + wsJson + "}}}");
+            Assert.NotNull(catResp);
+            Assert.Contains("payments", catResp);
+
+            // CLI Mermaid validate + impact + provenance
+            var mmdFile = Path.Combine(tempRoot, "test.mmd");
+            File.WriteAllText(mmdFile, MermaidSupport.BlankFlowchart);
+            Assert.Equal(0, await TopographCli.RunAsync(["validate", mmdFile, "--json"]));
+            Assert.Equal(0, await TopographCli.RunAsync(["impact", tempRoot, "--json"]));
+            Assert.Equal(0, await TopographCli.RunAsync(["provenance", baseFile, "--workspace", tempRoot, "--json"]));
+        }
+        finally
+        {
+            try { Directory.Delete(tempRoot, recursive: true); } catch { }
+        }
+    }
 }

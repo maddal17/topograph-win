@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     internal bool SuppressModalDialogs { get; set; }
     internal Controls.DiagramPreviewControl PlantUmlPreviewControl => PlantUmlPreview;
     internal Controls.BpmnPreviewControl BpmnPreviewControl => BpmnPreview;
+    internal Controls.MermaidPreviewControl MermaidPreviewControl => MermaidPreview;
     internal Controls.WhiteboardPreviewControl WhiteboardPreviewControl => WhiteboardPreview;
     internal Controls.SqlDdlPreviewControl SqlDdlPreviewControl => SqlDdlPreview;
     internal Controls.MarkdownPreviewControl MarkdownPreviewControl => MarkdownPreview;
@@ -197,6 +198,9 @@ public partial class MainWindow : Window
         });
         _vm.OpenManualRequested += chapterId => RunOnUi(() => OpenManual(chapterId));
         _vm.OpenShortcutsRequested += () => RunOnUi(() => new ShortcutsWindow(_vm.AppearanceTheme) { Owner = this }.ShowDialog());
+        _vm.OpenPromoteSandboxRequested += path => RunOnUi(() => new PromoteSandboxWindow(_vm, path) { Owner = this }.ShowDialog());
+        _vm.OpenGitProvenanceRequested += () => RunOnUi(() => new GitProvenanceWindow(_vm) { Owner = this }.ShowDialog());
+        _vm.OpenImpactMapRequested += () => RunOnUi(() => new WorkspaceImpactMapWindow(_vm) { Owner = this }.ShowDialog());
         _vm.OpenCommandPaletteRequested += () => RunOnUi(() => new CommandPaletteWindow(_vm) { Owner = this }.ShowDialog());
         _vm.OpenLintDiagnosticsRequested += () => RunOnUi(() => new LintDiagnosticsWindow(_vm) { Owner = this }.ShowDialog());
         _vm.ApplyMarkdownFormatRequested += action => RunOnUi(() => CodeEditor.ApplyMarkdownFormat(action));
@@ -259,9 +263,11 @@ public partial class MainWindow : Window
         InspectorControl.Bind(_vm);
         WelcomeStart.Bind(_vm);
         _vm.AttachBpmnBridge(BpmnPreview);
+        _vm.AttachMermaidBridge(MermaidPreview);
         _vm.AttachWhiteboardBridge(WhiteboardPreview);
         _vm.AttachSqlDdlBridge(SqlDdlPreview);
         _vm.AttachJsonDataBridge(JsonDataPreview);
+        PlantUmlFormatBar.Bind(_vm);
 
         CodeEditor.TextEdited += text => _vm.UpdateCodeFromEditor(text);
         CodeEditor.CursorPositionChanged += (line, col) => _vm.UpdateCursorPosition(line, col);
@@ -305,6 +311,9 @@ public partial class MainWindow : Window
         BpmnPreview.ResetZoomRequested += () => _vm.ResetZoom();
         BpmnPreview.CopyJpegRequested += () => _ = _vm.CopyJpegToClipboardAsync();
         BpmnPreview.ExportJpegRequested += () => _vm.OpenExportJpegSheet();
+
+        MermaidPreview.Rendered += (ok, w, h, ms, err) => RunOnUi(() => _vm.HandleMermaidRendered(ok, w, h, ms, err));
+        MermaidPreview.ZoomChangedFromViewport += z => RunOnUi(() => _vm.ZoomPercent = z);
 
         WhiteboardPreview.XmlChangedFromCanvas += (xml, w, h, count) => _vm.UpdateCodeFromWhiteboardCanvas(xml, w, h, count);
         WhiteboardPreview.Rendered += (w, h, ms, zp, count) => _vm.HandleWhiteboardRendered(w, h, ms, zp, count);
@@ -444,6 +453,7 @@ public partial class MainWindow : Window
         DirtyDot.Visibility = (hasDoc && _vm.IsDirty) ? Visibility.Visible : Visibility.Collapsed;
 
         bool isBpmn = _vm.DocumentMode == DiagramDocumentMode.Bpmn;
+        bool isMermaid = _vm.DocumentMode == DiagramDocumentMode.Mermaid;
         bool isWhiteboard = _vm.DocumentMode == DiagramDocumentMode.Whiteboard;
         bool isSqlDdl = _vm.DocumentMode == DiagramDocumentMode.SqlDdl;
         bool isMarkdown = _vm.DocumentMode == DiagramDocumentMode.Markdown;
@@ -455,6 +465,24 @@ public partial class MainWindow : Window
 
         SqlConsoleToolbar.Visibility = (hasDoc && isSqlDdl && !_vm.IsCompareModeActive) ? Visibility.Visible : Visibility.Collapsed;
         MarkdownFormatBar.Visibility = (hasDoc && isMarkdown) ? Visibility.Visible : Visibility.Collapsed;
+        PlantUmlFormatBar.Visibility = (hasDoc && _vm.DocumentMode == DiagramDocumentMode.PlantUML) ? Visibility.Visible : Visibility.Collapsed;
+
+        bool canPromoteActive = hasDoc && _vm.CurrentFilePath is { } actPath && _vm.CanPromoteToModule(actPath);
+        DiffBaselineButton.Visibility = (canPromoteActive && _vm.CanCompareActiveWithModuleBaseline) ? Visibility.Visible : Visibility.Collapsed;
+        PromoteSandboxButton.Visibility = canPromoteActive ? Visibility.Visible : Visibility.Collapsed;
+        OpenApiToPumlButton.Visibility = (hasDoc && isSwagger) ? Visibility.Visible : Visibility.Collapsed;
+
+        if (hasDoc && _vm.IsGitRepository && _vm.ActiveFileLastCommit is { } lastCommit && !string.IsNullOrEmpty(lastCommit.EffectiveShortHash))
+        {
+            GitProvenanceButton.Visibility = Visibility.Visible;
+            GitProvenanceText.Text = lastCommit.IsPromoteCommit ? $"{lastCommit.EffectiveShortHash} PROMOTED" : lastCommit.EffectiveShortHash;
+            GitProvenanceButton.ToolTip = $"Inspect exact Git commit provenance ({lastCommit.Subject})";
+            GitProvenanceText.SetResourceReference(TextBlock.ForegroundProperty, lastCommit.IsPromoteCommit ? "AccentNominalBrush" : "AccentBrush");
+        }
+        else
+        {
+            GitProvenanceButton.Visibility = Visibility.Collapsed;
+        }
         MenuMarkdownFormat.IsEnabled = hasDoc && isMarkdown;
         MenuExportMdPdf.IsEnabled = hasDoc && isMarkdown;
         MenuExportMdHtml.IsEnabled = hasDoc && isMarkdown;
@@ -698,6 +726,7 @@ public partial class MainWindow : Window
             {
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
+                MermaidPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
@@ -793,11 +822,32 @@ public partial class MainWindow : Window
                     _vm.BpmnSimulationToggleNonce,
                     _vm.BpmnSimulationResetNonce);
             }
+            else if (isMermaid)
+            {
+                CompareHostGrid.Visibility = Visibility.Collapsed;
+                PlantUmlPreview.Visibility = Visibility.Collapsed;
+                BpmnPreview.Visibility = Visibility.Collapsed;
+                WhiteboardPreview.Visibility = Visibility.Collapsed;
+                SqlDdlPreview.Visibility = Visibility.Collapsed;
+                MarkdownPreview.Visibility = Visibility.Collapsed;
+                SwaggerPreview.Visibility = Visibility.Collapsed;
+                JsonDataPreview.Visibility = Visibility.Collapsed;
+                MermaidPreview.Visibility = Visibility.Visible;
+                MermaidPreview.UpdateState(
+                    _vm.SourceCode,
+                    _vm.ActiveDocumentIdentity,
+                    _vm.WebPreviewRevision,
+                    _vm.CanvasBackdrop,
+                    _vm.ZoomPercent,
+                    _vm.ZoomFitNonce,
+                    _vm.PreviewReloadNonce);
+            }
             else if (isWhiteboard)
             {
                 CompareHostGrid.Visibility = Visibility.Collapsed;
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
+                MermaidPreview.Visibility = Visibility.Collapsed;
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
@@ -818,6 +868,7 @@ public partial class MainWindow : Window
                 CompareHostGrid.Visibility = Visibility.Collapsed;
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
+                MermaidPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
@@ -841,6 +892,7 @@ public partial class MainWindow : Window
                 CompareHostGrid.Visibility = Visibility.Collapsed;
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
+                MermaidPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 SwaggerPreview.Visibility = Visibility.Collapsed;
@@ -862,6 +914,7 @@ public partial class MainWindow : Window
                 CompareHostGrid.Visibility = Visibility.Collapsed;
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
+                MermaidPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
@@ -881,6 +934,7 @@ public partial class MainWindow : Window
                 CompareHostGrid.Visibility = Visibility.Collapsed;
                 PlantUmlPreview.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
+                MermaidPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
@@ -899,6 +953,7 @@ public partial class MainWindow : Window
             {
                 CompareHostGrid.Visibility = Visibility.Collapsed;
                 BpmnPreview.Visibility = Visibility.Collapsed;
+                MermaidPreview.Visibility = Visibility.Collapsed;
                 WhiteboardPreview.Visibility = Visibility.Collapsed;
                 SqlDdlPreview.Visibility = Visibility.Collapsed;
                 MarkdownPreview.Visibility = Visibility.Collapsed;
@@ -929,6 +984,7 @@ public partial class MainWindow : Window
                 : _vm.DocumentMode switch
                 {
                     DiagramDocumentMode.Bpmn => "MODE:BPMN-2.0",
+                    DiagramDocumentMode.Mermaid => "MODE:MERMAID",
                     DiagramDocumentMode.Whiteboard => "MODE:DRAW.IO",
                     DiagramDocumentMode.SqlDdl => _vm.SqlWorkbenchMode == SqlWorkbenchViewMode.Console
                         ? "MODE:SQL:CONSOLE"
@@ -1412,7 +1468,15 @@ public partial class MainWindow : Window
     }
     private void OnMenuNewBlankClick(object sender, RoutedEventArgs e) => _vm.CreateBlankDiagram();
     private void OnMenuNewBlankBpmnClick(object sender, RoutedEventArgs e) => _vm.CreateBlankBpmnDiagram();
+    private void OnMenuNewBlankMermaidClick(object sender, RoutedEventArgs e) => _vm.CreateBlankMermaidDiagram();
     private void OnMenuNewBlankWhiteboardClick(object sender, RoutedEventArgs e) => _vm.CreateBlankWhiteboardDiagram();
+    private void OnOpenApiToPumlClick(object sender, RoutedEventArgs e) => _vm.ConvertActiveOpenApiToPlantUml();
+    private void OnGitProvenanceClick(object sender, RoutedEventArgs e) => _vm.RequestOpenGitProvenance();
+    private void OnPromoteSandboxClick(object sender, RoutedEventArgs e)
+    {
+        if (_vm.CurrentFilePath is { } p) _vm.RequestOpenPromoteSandbox(p);
+    }
+    private void OnDiffBaselineClick(object sender, RoutedEventArgs e) => _vm.CompareWithModuleBaseline();
     private void OnMenuNewBlankSqlDdlClick(object sender, RoutedEventArgs e) => _vm.CreateBlankSqlDdlDiagram();
     private void OnMenuNewBlankDbmlClick(object sender, RoutedEventArgs e) => _vm.CreateBlankDbmlDiagram();
     private void OnMenuNewBlankSqlConsoleClick(object sender, RoutedEventArgs e) => _vm.CreateBlankSqlConsole();
@@ -1556,7 +1620,7 @@ public partial class MainWindow : Window
     {
         MessageBox.Show(
             this,
-            "Topograph 2.0.0\nSystems & Process Drafting Workbench for PlantUML, BPMN 2.0, Whiteboard, SQL DDL/DBML, Markdown, OpenAPI/Swagger, and JSON/YAML/HTTP.\n\nRequires Java (OpenJDK 17+), Graphviz, and Microsoft Edge WebView2 Runtime.",
+            "Topograph 2.0.0\nSystems & Process Drafting Workbench for PlantUML, BPMN 2.0, Mermaid 11, Whiteboard, SQL DDL/DBML, Markdown, OpenAPI/Swagger, and JSON/YAML/HTTP — with local MCP Server support.\n\nRequires Java (OpenJDK 17+), Graphviz, and Microsoft Edge WebView2 Runtime.",
             "About Topograph",
             MessageBoxButton.OK,
             MessageBoxImage.Information);

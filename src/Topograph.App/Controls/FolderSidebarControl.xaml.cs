@@ -13,6 +13,7 @@ public partial class FolderSidebarControl : UserControl
     private StudioViewModel? _vm;
     private bool _isUpdatingSelection;
     private bool _isOpenEditorsExpanded = true;
+    private bool _isPinnedExpanded = true;
 
     public FolderSidebarControl()
     {
@@ -37,6 +38,8 @@ public partial class FolderSidebarControl : UserControl
                 or nameof(StudioViewModel.FilterPlantUmlOnly)
                 or nameof(StudioViewModel.ExplorerFileTypeFilter)
                 or nameof(StudioViewModel.ExplorerViewMode)
+                or nameof(StudioViewModel.ExplorerScopeFilter)
+                or nameof(StudioViewModel.PinnedFilePaths)
                 or nameof(StudioViewModel.IsCompareModeActive)
                 or nameof(StudioViewModel.CompareBaseDescriptor)
                 or nameof(StudioViewModel.SidebarTab)
@@ -104,7 +107,85 @@ public partial class FolderSidebarControl : UserControl
         ExplorerViewModeButton.SetResourceReference(Control.ForegroundProperty, isExtended ? "AccentBrush" : "SecondaryTextBrush");
         ExplorerViewModeButton.ToolTip = isExtended ? "Switch to Compact File View" : "Switch to Extended File View (Date & Commit)";
 
+        UpdateScopeButtons();
+        RebuildPinnedFiles();
         RebuildRows();
+    }
+
+    private void UpdateScopeButtons()
+    {
+        if (_vm is null) return;
+        var scope = _vm.ExplorerScopeFilter;
+        void StyleBtn(Button btn, bool active)
+        {
+            btn.FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
+            btn.SetResourceReference(Control.ForegroundProperty, active ? "AccentBrush" : "SecondaryTextBrush");
+            if (active) btn.SetResourceReference(Control.BackgroundProperty, "AccentTintBrush");
+            else btn.Background = Brushes.Transparent;
+        }
+        StyleBtn(ScopeAllBtn, scope == WorkspaceScopeFilter.All);
+        StyleBtn(ScopeMainBtn, scope == WorkspaceScopeFilter.Canonical);
+        StyleBtn(ScopeSandboxBtn, scope == WorkspaceScopeFilter.Sandbox);
+    }
+
+    private void RebuildPinnedFiles()
+    {
+        if (_vm is null) return;
+        var pinned = _vm.PinnedFilePaths;
+        PinnedFilesSection.Visibility = pinned.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        PinnedChevron.Text = _isPinnedExpanded ? "▾ " : "▸ ";
+        PinnedCountText.Text = $" {pinned.Count}";
+        PinnedHostPanel.Visibility = _isPinnedExpanded ? Visibility.Visible : Visibility.Collapsed;
+        PinnedHostPanel.Children.Clear();
+        if (!_isPinnedExpanded || pinned.Count == 0) return;
+
+        foreach (var path in pinned)
+        {
+            var dock = new DockPanel();
+            if (_vm.IsSandboxFile(path))
+            {
+                var sb = new Border
+                {
+                    CornerRadius = new CornerRadius(3),
+                    Padding = new Thickness(4, 0, 4, 0),
+                    Margin = new Thickness(4, 0, 0, 0),
+                    Background = new SolidColorBrush(Color.FromArgb(40, 245, 158, 11)),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                sb.Child = new TextBlock { Text = "S", FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 8.5, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11)) };
+                DockPanel.SetDock(sb, Dock.Right);
+                dock.Children.Add(sb);
+            }
+            var pinIcon = new TextBlock { Text = "\u2316 ", FontSize = 10, VerticalAlignment = VerticalAlignment.Center };
+            pinIcon.SetResourceReference(TextBlock.ForegroundProperty, "AccentBrush");
+            DockPanel.SetDock(pinIcon, Dock.Left);
+            dock.Children.Add(pinIcon);
+
+            var nameTxt = new TextBlock { Text = Path.GetFileName(path), FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            nameTxt.SetResourceReference(TextBlock.ForegroundProperty, "PrimaryTextBrush");
+            dock.Children.Add(nameTxt);
+
+            var btn = new Button
+            {
+                Content = dock,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(6, 2, 4, 2),
+                Margin = new Thickness(0, 1, 0, 1),
+                ToolTip = _vm.RelativeWorkspacePath(path)
+            };
+            btn.SetResourceReference(StyleProperty, "FlatIconButtonStyle");
+            var capturedPath = path;
+            btn.Click += (_, _) => _vm.OpenFile(capturedPath, asPreview: true);
+            var ctx = new ContextMenu();
+            var unpin = new MenuItem { Header = "Unpin File" };
+            unpin.Click += (_, _) => _vm.TogglePinned(capturedPath);
+            ctx.Items.Add(unpin);
+            var reveal = new MenuItem { Header = "Reveal in Explorer" };
+            reveal.Click += (_, _) => _vm.OpenInExplorer(capturedPath);
+            ctx.Items.Add(reveal);
+            btn.ContextMenu = ctx;
+            PinnedHostPanel.Children.Add(btn);
+        }
     }
 
     private void RebuildOpenEditors()
@@ -157,6 +238,7 @@ public partial class FolderSidebarControl : UserControl
             var modeIcon = item.DocumentMode switch
             {
                 DiagramDocumentMode.Bpmn => "⬡",
+                DiagramDocumentMode.Mermaid => "≈",
                 DiagramDocumentMode.Whiteboard => "◻",
                 DiagramDocumentMode.SqlDdl => "⊞",
                 DiagramDocumentMode.Markdown => "M↓",
@@ -330,6 +412,29 @@ public partial class FolderSidebarControl : UserControl
             panel.Children.Add(countText);
         }
 
+        bool isSandboxRow = _vm is not null && _vm.IsSandboxFile(node.FullPath);
+        if (isSandboxRow)
+        {
+            var sbBadge = new Border
+            {
+                CornerRadius = new CornerRadius(3),
+                Padding = new Thickness(4, 1, 4, 1),
+                Margin = new Thickness(4, 0, 0, 0),
+                Background = new SolidColorBrush(Color.FromArgb(38, 245, 158, 11)),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            sbBadge.Child = new TextBlock
+            {
+                Text = "SANDBOX",
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                FontSize = 7.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Color.FromRgb(245, 158, 11))
+            };
+            DockPanel.SetDock(sbBadge, Dock.Right);
+            panel.Children.Add(sbBadge);
+        }
+
         bool isCompareBase = _vm is not null && _vm.IsCompareModeActive && _vm.CompareBaseDescriptor?.CanonicalPath == node.Id;
         if (isCompareBase)
         {
@@ -414,6 +519,7 @@ public partial class FolderSidebarControl : UserControl
             WorkspaceFileKind.Directory => entry.IsExpanded ? "▾ 📁" : "▸ 📁",
             WorkspaceFileKind.PlantUML => "◈",
             WorkspaceFileKind.Bpmn => "⬡",
+            WorkspaceFileKind.Mermaid => "≈",
             WorkspaceFileKind.Whiteboard => "◻",
             WorkspaceFileKind.SqlDdl => "⊞",
             WorkspaceFileKind.Markdown => "M↓",
@@ -566,6 +672,25 @@ public partial class FolderSidebarControl : UserControl
                     menu.Items.Add(headItem);
                     menu.Items.Add(new Separator());
                 }
+                if (_vm.CanPromoteToModule(node.FullPath))
+                {
+                    var cp = _vm.SandboxCounterpart(node.FullPath);
+                    if (cp is { IsSandboxToCanonical: true, Exists: true })
+                    {
+                        var cmpBase = new MenuItem { Header = "Compare with Module Baseline" };
+                        cmpBase.Click += (_, _) => _vm.CompareWithModuleBaseline(node.FullPath);
+                        menu.Items.Add(cmpBase);
+                    }
+                    var promote = new MenuItem { Header = "Promote to Module\u2026" };
+                    promote.Click += (_, _) => _vm.RequestOpenPromoteSandbox(node.FullPath);
+                    menu.Items.Add(promote);
+                    menu.Items.Add(new Separator());
+                }
+                var isPinned = _vm.IsPinned(node.FullPath);
+                var pinItem = new MenuItem { Header = isPinned ? "Unpin File" : "Pin to Top" };
+                pinItem.Click += (_, _) => _vm.TogglePinned(node.FullPath);
+                menu.Items.Add(pinItem);
+                menu.Items.Add(new Separator());
             }
             if (node.IsPlantUmlFile)
             {
@@ -620,6 +745,10 @@ public partial class FolderSidebarControl : UserControl
         blankBpmn.Click += (_, _) => _vm.CreateBlankBpmnDiagram();
         menu.Items.Add(blankBpmn);
 
+        var blankMermaid = new MenuItem { Header = "Blank Mermaid Diagram (.mmd)" };
+        blankMermaid.Click += (_, _) => _vm.CreateBlankMermaidDiagram();
+        menu.Items.Add(blankMermaid);
+
         var blankWhiteboard = new MenuItem { Header = "Blank Whiteboard (.drawio)" };
         blankWhiteboard.Click += (_, _) => _vm.CreateBlankWhiteboardDiagram();
         menu.Items.Add(blankWhiteboard);
@@ -665,6 +794,11 @@ public partial class FolderSidebarControl : UserControl
     }
 
     private void OnOpenFolderClick(object sender, RoutedEventArgs e) => _vm?.OpenFolderPanel();
+    private void OnOpenImpactMapClick(object sender, RoutedEventArgs e) => _vm?.RequestOpenImpactMap();
+    private void OnTogglePinnedSectionClick(object sender, RoutedEventArgs e) { _isPinnedExpanded = !_isPinnedExpanded; RebuildPinnedFiles(); }
+    private void OnScopeAllClick(object sender, RoutedEventArgs e) { if (_vm is not null) _vm.ExplorerScopeFilter = WorkspaceScopeFilter.All; }
+    private void OnScopeMainClick(object sender, RoutedEventArgs e) { if (_vm is not null) _vm.ExplorerScopeFilter = WorkspaceScopeFilter.Canonical; }
+    private void OnScopeSandboxClick(object sender, RoutedEventArgs e) { if (_vm is not null) _vm.ExplorerScopeFilter = WorkspaceScopeFilter.Sandbox; }
 
     private void OnSaveClick(object sender, RoutedEventArgs e)
     {

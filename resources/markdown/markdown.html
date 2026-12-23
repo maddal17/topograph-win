@@ -231,6 +231,7 @@
 <body data-backdrop="grid">
 <article id="md-root"></article>
 <script src="./marked.min.js"></script>
+<script src="./mermaid.min.js"></script>
 <script>
 (function () {
   let currentZoom = 100;
@@ -241,6 +242,10 @@
 
   window.setBackdrop = function (mode) {
     document.body.setAttribute('data-backdrop', mode || 'light');
+    const root = document.getElementById('md-root');
+    if (root && root.querySelector('.mmd-embed')) {
+      renderEmbeddedMermaidBlocks(root);
+    }
   };
 
   window.syncZoomState = function (percent) {
@@ -277,6 +282,58 @@
       .replace(/\s+/g, '-');
   }
 
+  function extractFrontmatter(text) {
+    const norm = String(text || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+    const lines = norm.split('\n');
+    if (lines.length < 3 || lines[0].trim() !== '---') {
+      return { entries: [], body: norm };
+    }
+    let endIdx = -1;
+    for (let i = 1; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (t === '---' || t === '...') {
+        endIdx = i;
+        break;
+      }
+    }
+    if (endIdx < 0) return { entries: [], body: norm };
+    const entries = [];
+    for (let i = 1; i < endIdx; i++) {
+      const line = lines[i];
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#') || line.startsWith(' ') || line.startsWith('\t')) continue;
+      const cIdx = trimmed.indexOf(':');
+      if (cIdx <= 0) continue;
+      const key = trimmed.slice(0, cIdx).trim();
+      let val = trimmed.slice(cIdx + 1).trim();
+      if (!val) {
+        const sub = [];
+        for (let j = i + 1; j < endIdx; j++) {
+          const sl = lines[j];
+          const st = sl.trim();
+          if (!st || st.startsWith('#')) continue;
+          if (!sl.startsWith(' ') && !sl.startsWith('\t')) break;
+          sub.push(st.replace(/^-\s+/, ''));
+        }
+        val = sub.join(', ');
+      }
+      if (key && val) entries.push({ key: key, value: val });
+    }
+    return { entries: entries, body: lines.slice(endIdx + 1).join('\n') };
+  }
+
+  function escapeHTML(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function renderFrontmatterBar(entries) {
+    const pills = entries.map(function (e) {
+      return '<span style="display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);background:var(--code-bg);font-size:11px;max-width:100%;"><strong style="color:var(--muted);font-weight:600;">' +
+        escapeHTML(e.key) + '</strong><span>' + escapeHTML(e.value) + '</span></span>';
+    }).join('');
+    return '<div class="md-frontmatter-bar" style="display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--table-alt);">' + pills + '</div>';
+  }
+
   function renderMarkdownText(text) {
     if (window.marked && typeof window.marked.parse === 'function') {
       return window.marked.parse(text);
@@ -307,6 +364,88 @@
       pre.parentNode.insertBefore(wrapper, pre);
       wrapper.appendChild(pre);
     });
+  }
+
+  async function renderEmbeddedMermaidBlocks(root) {
+    if (!window.mermaid) return;
+    const isDark = document.body.getAttribute('data-backdrop') === 'dark';
+    window.mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      htmlLabels: false,
+      flowchart: { htmlLabels: false },
+      theme: isDark ? 'dark' : 'default'
+    });
+    const codeBlocks = Array.from(root.querySelectorAll('pre > code')).filter(function (el) {
+      return /(?:^|\s)language-mermaid(?:\s|$)/i.test(el.className || '');
+    });
+    for (let i = 0; i < codeBlocks.length; i++) {
+      const codeEl = codeBlocks[i];
+      const pre = codeEl.parentElement;
+      if (!pre || !pre.parentNode) continue;
+      let wrapper = pre.parentElement && pre.parentElement.classList && pre.parentElement.classList.contains('mmd-embed')
+        ? pre.parentElement
+        : null;
+      if (!wrapper) {
+        wrapper = document.createElement('div');
+        wrapper.className = 'puml-embed mmd-embed';
+        pre.classList.add('puml-embed-source');
+        pre.parentNode.insertBefore(wrapper, pre);
+        wrapper.appendChild(pre);
+      } else {
+        Array.from(wrapper.children).forEach(function (child) {
+          if (child !== pre) wrapper.removeChild(child);
+        });
+      }
+
+      const src = codeEl.textContent || '';
+      const bar = document.createElement('div');
+      bar.className = 'puml-embed-bar';
+      const badge = document.createElement('span');
+      badge.className = 'puml-embed-badge';
+      badge.textContent = 'Mermaid';
+      bar.appendChild(badge);
+      const spacer = document.createElement('span');
+      spacer.className = 'puml-embed-spacer';
+      bar.appendChild(spacer);
+
+      try {
+        const res = await window.mermaid.render('md-mmd-' + Date.now() + '-' + i, src.trim());
+        const canvas = document.createElement('div');
+        canvas.className = 'puml-embed-canvas';
+        canvas.innerHTML = res.svg;
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'puml-embed-btn';
+        const showDiag = wrapper.getAttribute('data-user-mode') !== 'code';
+        toggleBtn.textContent = showDiag ? 'Code' : 'Diagram';
+        toggleBtn.addEventListener('click', function () {
+          const next = !wrapper.classList.contains('show-diagram');
+          wrapper.classList.toggle('show-diagram', next);
+          wrapper.setAttribute('data-user-mode', next ? 'diagram' : 'code');
+          toggleBtn.textContent = next ? 'Code' : 'Diagram';
+        });
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'puml-embed-btn';
+        copyBtn.textContent = 'Copy SVG';
+        copyBtn.addEventListener('click', function () {
+          postHostMessage('copyText', { text: res.svg, label: 'Mermaid SVG' });
+        });
+        bar.appendChild(toggleBtn);
+        bar.appendChild(copyBtn);
+        wrapper.classList.toggle('show-diagram', showDiag);
+        wrapper.insertBefore(bar, pre);
+        wrapper.insertBefore(canvas, pre);
+      } catch (err) {
+        wrapper.classList.remove('show-diagram');
+        const errBox = document.createElement('div');
+        errBox.className = 'puml-embed-error';
+        errBox.textContent = err && err.message ? err.message : String(err);
+        wrapper.insertBefore(bar, pre);
+        wrapper.insertBefore(errBox, pre);
+      }
+    }
   }
 
   window.loadEmbeddedPlantUMLFromURL = async function (embedUrl) {
@@ -418,8 +557,15 @@
     try {
       const resp = await fetch(url, { cache: 'no-store' });
       const text = await resp.text();
-      root.innerHTML = renderMarkdownText(text);
+      const extracted = extractFrontmatter(text);
+      let html = '';
+      if (extracted.entries.length > 0) {
+        html += renderFrontmatterBar(extracted.entries);
+      }
+      html += renderMarkdownText(extracted.body);
+      root.innerHTML = html;
       wrapEmbeddedPlantUMLBlocks(root);
+      renderEmbeddedMermaidBlocks(root);
 
       // Assign stable heading slugs for in-document #anchor navigation.
       const usedSlugs = Object.create(null);

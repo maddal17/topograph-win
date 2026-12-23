@@ -153,6 +153,7 @@ public sealed partial class StudioViewModel
         var filter = _documentMode switch
         {
             DiagramDocumentMode.Bpmn => "BPMN 2.0 Diagrams|*.bpmn;*.bpmn2;*.xml|All Files|*.*",
+            DiagramDocumentMode.Mermaid => "Mermaid Diagrams|*.mmd;*.mermaid|All Files|*.*",
             DiagramDocumentMode.SqlDdl => "SQL / DBML Schemas|*.sql;*.dbml;*.ddl;*.psql|All Files|*.*",
             DiagramDocumentMode.Swagger => "OpenAPI / Swagger|*.json;*.yaml;*.yml|All Files|*.*",
             DiagramDocumentMode.JsonData => "JSON / YAML / HTTP|*.json;*.jsonc;*.jsonl;*.ndjson;*.yaml;*.yml;*.http;*.rest|All Files|*.*",
@@ -553,6 +554,14 @@ public sealed partial class StudioViewModel
             {
                 if (debounceMs > 0) await Task.Delay(debounceMs, token);
                 if (token.IsCancellationRequested) return;
+
+                if (mode == DiagramDocumentMode.Mermaid)
+                {
+                    var report = MermaidDiffEngine.Diff(rawBaseSrc, rawTargetSrc);
+                    if (token.IsCancellationRequested) return;
+                    PublishStructuredCompareOnUi(rev, report, null);
+                    return;
+                }
 
                 if (mode == DiagramDocumentMode.SqlDdl)
                 {

@@ -4,6 +4,7 @@ public enum DiagramDocumentMode
 {
     PlantUML,
     Bpmn,
+    Mermaid,
     Whiteboard,
     SqlDdl,
     Markdown,
@@ -14,18 +15,19 @@ public enum DiagramDocumentMode
 public static class DiagramDocumentModeExtensions
 {
     public static bool IsDiagramFormat(this DiagramDocumentMode mode) =>
-        mode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn or DiagramDocumentMode.Whiteboard or DiagramDocumentMode.SqlDdl;
+        mode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn or DiagramDocumentMode.Mermaid or DiagramDocumentMode.Whiteboard or DiagramDocumentMode.SqlDdl;
 
     public static bool SupportsCompareMode(this DiagramDocumentMode mode) =>
-        mode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn or DiagramDocumentMode.SqlDdl or DiagramDocumentMode.Swagger or DiagramDocumentMode.JsonData;
+        mode is DiagramDocumentMode.PlantUML or DiagramDocumentMode.Bpmn or DiagramDocumentMode.Mermaid or DiagramDocumentMode.SqlDdl or DiagramDocumentMode.Swagger or DiagramDocumentMode.JsonData;
 
     public static bool IsStructuredCompareMode(this DiagramDocumentMode mode) =>
-        mode is DiagramDocumentMode.SqlDdl or DiagramDocumentMode.Swagger or DiagramDocumentMode.JsonData;
+        mode is DiagramDocumentMode.SqlDdl or DiagramDocumentMode.Swagger or DiagramDocumentMode.JsonData or DiagramDocumentMode.Mermaid;
 
     public static string DisplayName(this DiagramDocumentMode mode) => mode switch
     {
         DiagramDocumentMode.PlantUML => "PlantUML",
         DiagramDocumentMode.Bpmn => "BPMN 2.0",
+        DiagramDocumentMode.Mermaid => "Mermaid",
         DiagramDocumentMode.Whiteboard => "Whiteboard",
         DiagramDocumentMode.SqlDdl => "SQL / DBML",
         DiagramDocumentMode.Markdown => "Markdown",

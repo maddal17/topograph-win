@@ -5,6 +5,7 @@ public enum WorkspaceFileKind
     Directory,
     PlantUML,
     Bpmn,
+    Mermaid,
     Whiteboard,
     SqlDdl,
     Markdown,
@@ -20,6 +21,7 @@ public enum WorkspaceFileTypeFilter
     Diagrams,
     PlantUML,
     Bpmn,
+    Mermaid,
     Whiteboard,
     SqlDdl,
     Markdown,
@@ -35,6 +37,7 @@ public static class WorkspaceFileTypeFilterExtensions
         WorkspaceFileTypeFilter.Diagrams => "Diag",
         WorkspaceFileTypeFilter.PlantUML => "PUML",
         WorkspaceFileTypeFilter.Bpmn => "BPMN",
+        WorkspaceFileTypeFilter.Mermaid => "MMD",
         WorkspaceFileTypeFilter.Whiteboard => "Draw",
         WorkspaceFileTypeFilter.SqlDdl => "SQL",
         WorkspaceFileTypeFilter.Markdown => "MD",
@@ -49,6 +52,7 @@ public static class WorkspaceFileTypeFilterExtensions
         WorkspaceFileTypeFilter.Diagrams => "All Diagrams",
         WorkspaceFileTypeFilter.PlantUML => "PlantUML (.puml)",
         WorkspaceFileTypeFilter.Bpmn => "BPMN 2.0 (.bpmn)",
+        WorkspaceFileTypeFilter.Mermaid => "Mermaid (.mmd / .mermaid)",
         WorkspaceFileTypeFilter.Whiteboard => "Whiteboard (.drawio / .topograph)",
         WorkspaceFileTypeFilter.SqlDdl => "SQL DDL / DBML (.sql / .ddl / .dbml)",
         WorkspaceFileTypeFilter.Markdown => "Markdown (.md)",
@@ -66,6 +70,7 @@ public static class WorkspaceFileTypeFilterExtensions
             WorkspaceFileTypeFilter.Diagrams => node.IsDiagramFile,
             WorkspaceFileTypeFilter.PlantUML => node.Kind == WorkspaceFileKind.PlantUML,
             WorkspaceFileTypeFilter.Bpmn => node.Kind == WorkspaceFileKind.Bpmn,
+            WorkspaceFileTypeFilter.Mermaid => node.Kind == WorkspaceFileKind.Mermaid,
             WorkspaceFileTypeFilter.Whiteboard => node.Kind == WorkspaceFileKind.Whiteboard,
             WorkspaceFileTypeFilter.SqlDdl => node.Kind == WorkspaceFileKind.SqlDdl,
             WorkspaceFileTypeFilter.Markdown => node.Kind == WorkspaceFileKind.Markdown,
@@ -94,13 +99,14 @@ public sealed record FileTreeNode(
     public bool IsDirectory => Kind == WorkspaceFileKind.Directory;
     public bool IsPlantUmlFile => Kind == WorkspaceFileKind.PlantUML;
     public bool IsBpmnFile => Kind == WorkspaceFileKind.Bpmn;
+    public bool IsMermaidFile => Kind == WorkspaceFileKind.Mermaid;
     public bool IsWhiteboardFile => Kind == WorkspaceFileKind.Whiteboard;
     public bool IsSqlDdlFile => Kind == WorkspaceFileKind.SqlDdl;
     public bool IsMarkdownFile => Kind == WorkspaceFileKind.Markdown;
     public bool IsSwaggerFile => Kind == WorkspaceFileKind.Swagger;
     public bool IsJsonDataFile => Kind == WorkspaceFileKind.JsonData;
-    public bool IsDiagramFile => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.SqlDdl;
-    public bool IsEditableText => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.SqlDdl or WorkspaceFileKind.Markdown or WorkspaceFileKind.Swagger or WorkspaceFileKind.JsonData or WorkspaceFileKind.TextDocument;
+    public bool IsDiagramFile => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Mermaid or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.SqlDdl;
+    public bool IsEditableText => Kind is WorkspaceFileKind.PlantUML or WorkspaceFileKind.Bpmn or WorkspaceFileKind.Mermaid or WorkspaceFileKind.Whiteboard or WorkspaceFileKind.SqlDdl or WorkspaceFileKind.Markdown or WorkspaceFileKind.Swagger or WorkspaceFileKind.JsonData or WorkspaceFileKind.TextDocument;
 }
 
 public sealed record WorkspaceScanResult(
@@ -142,6 +148,7 @@ public static class WorkspaceScanner
     };
 
     public static readonly HashSet<string> BpmnExtensions = BpmnSupport.BpmnExtensions;
+    public static readonly HashSet<string> MermaidExtensions = MermaidSupport.Extensions;
     public static readonly HashSet<string> WhiteboardExtensions = WhiteboardSupport.Extensions;
     public static readonly HashSet<string> SqlDdlExtensions = SqlDdlSupport.Extensions;
     public static readonly HashSet<string> JsonDataExtensions = JsonDataSupport.AllExtensions;
@@ -175,6 +182,7 @@ public static class WorkspaceScanner
         var ext = Path.GetExtension(path).TrimStart('.').ToLowerInvariant();
         if (PlantUmlExtensions.Contains(ext)) return WorkspaceFileKind.PlantUML;
         if (BpmnExtensions.Contains(ext)) return WorkspaceFileKind.Bpmn;
+        if (MermaidExtensions.Contains(ext)) return WorkspaceFileKind.Mermaid;
         if (WhiteboardExtensions.Contains(ext)) return WorkspaceFileKind.Whiteboard;
         if (SqlDdlExtensions.Contains(ext)) return WorkspaceFileKind.SqlDdl;
         if (MarkdownExtensions.Contains(ext)) return WorkspaceFileKind.Markdown;

@@ -124,6 +124,7 @@ public static class EditorTextUtilities
         string prefix = mode switch
         {
             DiagramDocumentMode.PlantUML => "' ",
+            DiagramDocumentMode.Mermaid => "%% ",
             DiagramDocumentMode.SqlDdl => "-- ",
             DiagramDocumentMode.JsonData => jsonFlavor is StructuredDataFlavor.Yaml or StructuredDataFlavor.Http or StructuredDataFlavor.Toml or StructuredDataFlavor.Ini ? "# " : "// ",
             DiagramDocumentMode.Swagger => text.TrimStart().StartsWith('{') ? "// " : "# ",

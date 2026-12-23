@@ -44,6 +44,13 @@
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ExportReportBtn"
+                            Style="{StaticResource BlueprintButtonStyle}"
+                            Content="Report ▾"
+                            Padding="9,3"
+                            Margin="0,0,6,0"
+                            Click="OnExportReportClick"
+                            ToolTip="Export Compare Report as Markdown or HTML" />
                     <Button x:Name="CopyMigrationSqlBtn"
                             Style="{StaticResource BlueprintButtonStyle}"
                             Content="Copy SQL"

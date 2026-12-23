@@ -41,6 +41,8 @@ Root: HKCR; Subkey: ".wsd"; ValueType: string; ValueName: ""; ValueData: "Topogr
 Root: HKCR; Subkey: ".pu"; ValueType: string; ValueName: ""; ValueData: "Topograph.Diagram"; Flags: uninsdeletevalue
 Root: HKCR; Subkey: ".bpmn"; ValueType: string; ValueName: ""; ValueData: "Topograph.BpmnDiagram"; Flags: uninsdeletevalue
 Root: HKCR; Subkey: ".bpmn2"; ValueType: string; ValueName: ""; ValueData: "Topograph.BpmnDiagram"; Flags: uninsdeletevalue
+Root: HKCR; Subkey: ".mmd"; ValueType: string; ValueName: ""; ValueData: "Topograph.MermaidDiagram"; Flags: uninsdeletevalue
+Root: HKCR; Subkey: ".mermaid"; ValueType: string; ValueName: ""; ValueData: "Topograph.MermaidDiagram"; Flags: uninsdeletevalue
 
 Root: HKCR; Subkey: "Topograph.Diagram"; ValueType: string; ValueName: ""; ValueData: "PlantUML Diagram"; Flags: uninsdeletekey
 Root: HKCR; Subkey: "Topograph.Diagram\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
@@ -49,6 +51,10 @@ Root: HKCR; Subkey: "Topograph.Diagram\shell\open\command"; ValueType: string; V
 Root: HKCR; Subkey: "Topograph.BpmnDiagram"; ValueType: string; ValueName: ""; ValueData: "BPMN 2.0 Diagram"; Flags: uninsdeletekey
 Root: HKCR; Subkey: "Topograph.BpmnDiagram\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
 Root: HKCR; Subkey: "Topograph.BpmnDiagram\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+
+Root: HKCR; Subkey: "Topograph.MermaidDiagram"; ValueType: string; ValueName: ""; ValueData: "Mermaid Diagram"; Flags: uninsdeletekey
+Root: HKCR; Subkey: "Topograph.MermaidDiagram\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"
+Root: HKCR; Subkey: "Topograph.MermaidDiagram\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);

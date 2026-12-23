@@ -1,0 +1,67 @@
+<Window x:Class="Topograph.App.Windows.PromoteSandboxWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Promote Sandbox to Module"
+        Width="560"
+        SizeToContent="Height"
+        MinHeight="280"
+        MaxHeight="520"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        Background="{DynamicResource WindowBgBrush}">
+    <StackPanel Margin="18">
+        <TextBlock Text="Promote Sandbox to Module"
+                   FontSize="16"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource PrimaryTextBrush}" />
+        <TextBlock Text="Move drafted artifact(s) into the module root as the canonical truth (ahead of code if not yet merged)."
+                   FontSize="11.5"
+                   TextWrapping="Wrap"
+                   Margin="0,3,0,12"
+                   Foreground="{DynamicResource SecondaryTextBrush}" />
+
+        <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="0,0,0,12" />
+
+        <TextBlock Text="FILES TO PROMOTE"
+                   FontFamily="Cascadia Mono, Consolas"
+                   FontSize="10"
+                   FontWeight="Bold"
+                   Foreground="{DynamicResource SecondaryTextBrush}"
+                   Margin="0,0,0,6" />
+
+        <ScrollViewer MaxHeight="180" VerticalScrollBarVisibility="Auto" Margin="0,0,0,12">
+            <StackPanel x:Name="ItemsPanel" />
+        </ScrollViewer>
+
+        <StackPanel x:Name="GitCommitPanel" Margin="0,0,0,10">
+            <CheckBox x:Name="CreateCommitCheck"
+                      Content="Create atomic Git promotion commit (recommended)"
+                      IsChecked="True"
+                      Foreground="{DynamicResource PrimaryTextBrush}"
+                      FontWeight="Medium"
+                      Checked="OnCommitToggleChanged"
+                      Unchecked="OnCommitToggleChanged" />
+            <TextBox x:Name="SummaryBox"
+                     Style="{StaticResource BlueprintTextBoxStyle}"
+                     Margin="0,8,0,4"
+                     FontFamily="Cascadia Mono, Consolas"
+                     FontSize="11.5" />
+            <TextBlock Text="Recorded with a Promoted-From trailer so Topograph and AI agents can trace the exact commit SHA."
+                       FontSize="10.5"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource TertiaryTextBrush}" />
+        </StackPanel>
+
+        <TextBlock x:Name="ErrorText"
+                   Visibility="Collapsed"
+                   Foreground="{DynamicResource AccentDangerBrush}"
+                   FontSize="11.5"
+                   TextWrapping="Wrap"
+                   Margin="0,0,0,10" />
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button Style="{StaticResource BlueprintButtonStyle}" Content="Cancel" IsCancel="True" Padding="14,5" Margin="0,0,8,0" Click="OnCancelClick" />
+            <Button x:Name="PromoteBtn" Style="{StaticResource AccentButtonStyle}" Content="Promote" IsDefault="True" Padding="16,5" Click="OnPromoteClick" />
+        </StackPanel>
+    </StackPanel>
+</Window>
